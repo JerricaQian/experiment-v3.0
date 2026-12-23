@@ -4,6 +4,7 @@ const taskSeconds = 90;
 const responseLimit = 1500;
 const timedPhases = new Set(["initial", "human-thinking", "ai-response", "final-idea"]);
 const phaseAnchors = {
+  "cpg-intro": "cpg_intro_shown", "mode-intro": "mode_intro_shown",
   stage: "stage_shown", resting: "rest_started", question: "rest_ended", recall: "oral_recall_shown",
   initial: "initial_opened", "human-thinking": "human_thinking_opened",
   "ai-response": "ai_response_opened", "final-idea": "final_idea_opened"
@@ -21,7 +22,8 @@ const els = {
   participant: $("#participantId"), participantError: $("#participantError"), headerParticipant: $("#headerParticipant"),
   start: $("#startExperimentButton"), promptSettings: $("#promptSettingsButton"), taskContentButton: $("#taskContentButton"), condition: $("#conditionLabel"),
   workspaceTitle: $("#workspaceTitle"), taskPrompt: $("#taskPrompt"),
-  promptBox: $("#promptBox"), taskCase: $("#taskCase"),
+  promptBox: $("#promptBox"), taskCase: $("#taskCase"), roundIntro: $("#roundIntro"),
+  questionBellHint: $("#questionBellHint"), modeQuestionHint: $("#modeQuestionHint"), recallBellHint: $("#recallBellHint"),
   stageView: $("#stageView"), stageTitle: $("#stageTitle"), questionView: $("#questionView"),
   oralRecall: $("#oralRecall"), taskReview: $("#taskReview"),
   initialField: $("#initialField"),
@@ -52,7 +54,13 @@ function currentTrial() { return currentAttempt().trials[state.stageIndex]; }
 function currentText() { return state.promptSession.taskContent.content; }
 function currentQuestion() { return questionAt(currentAttempt().questionSet, state.stageIndex, currentText()); }
 function modeLabel(mode) { return modes.find(item => item.id === mode).label; }
-function currentPath() { return trialPath(currentRound().mode, currentTrial().source); }
+function currentPath() {
+  const pages = trialPath(currentRound().mode, currentTrial().source);
+  if (state.stageIndex !== 0) return pages;
+  const opening = state.roundIndex === 1 && currentRound().attempts.length === 1
+    ? ["cpg-intro", "mode-intro"] : ["mode-intro"];
+  return [...opening, ...pages];
+}
 function isTimedPhase(phase) {
   return timedPhases.has(phase) || (phase === "question" && currentRound().mode === "no-ai");
 }
@@ -173,7 +181,10 @@ function renderTask() {
   const initialPage = phase === "initial";
   const finalPage = phase === "final-idea";
   const recallPage = phase === "recall";
-  const label = modeLabel(round.mode);
+  const copy = currentText().instructions;
+  const modeHint = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
+  const introPage = phase === "mode-intro" || phase === "cpg-intro";
+  const label = phase === "cpg-intro" ? "CPG" : modeLabel(round.mode);
   const modeTask = (round.modeRound - 1) * stages.length + state.stageIndex + 1;
   const total = modes.find(mode => mode.id === round.mode).taskCount;
   els.workspaceTitle.textContent = label;
@@ -183,7 +194,13 @@ function renderTask() {
   els.taskCase.textContent = question.caseText;
   els.taskCase.classList.toggle("is-hidden", !question.caseText);
   els.promptBox.classList.toggle("case-prompt", Boolean(question.caseText));
-  const titles = { stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
+  els.questionBellHint.textContent = copy.questionBellHint;
+  els.modeQuestionHint.textContent = modeHint;
+  els.modeQuestionHint.classList.toggle("is-hidden", !modeHint);
+  els.recallBellHint.textContent = copy.recallBellHint;
+  els.roundIntro.textContent = phase === "cpg-intro" ? copy.cpgIntro : modeHint || copy.noAiIntro;
+  els.roundIntro.classList.toggle("is-hidden", !introPage);
+  const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
     initial: "initialTitle", "human-thinking": "humanTitle", "ai-response": "aiTitle",
     "final-idea": "finalTitle", recall: "recallTitle" };
   els.taskPanel.setAttribute("aria-labelledby", titles[phase]);
@@ -378,7 +395,7 @@ async function startExperiment(event) {
       throw new Error("服务未返回有效版本。");
     }
     if (session.protocol !== "cpg") throw new Error("C／P／G 实验服务正在更新，请稍后重试。");
-    if (!Number.isSafeInteger(session.taskContent?.version) || !session.taskContent.content) {
+    if (!Number.isSafeInteger(session.taskContent?.version) || !session.taskContent.content?.instructions?.noAiIntro) {
       throw new Error("题目与引导语服务正在更新，请稍后重试。");
     }
     state.promptSession = session;
@@ -563,6 +580,7 @@ document.addEventListener("click", event => {
 els.taskContent.addEventListener("pointerdown", event => {
   if (event.pointerType !== "touch" && blocksTaskPointer(event.target)) event.preventDefault();
 }, true);
+const enterFields = new Set([els.initialInput, els.finalIdea, els.taskReview]);
 const arrowButtons = new Map([
   ["ArrowLeft", els.previous],
   ["ArrowRight", els.next],
@@ -571,15 +589,28 @@ const arrowButtons = new Map([
 ]);
 document.addEventListener("keydown", event => {
   if (!state.participantId || els.workspace.classList.contains("is-hidden") ||
-      document.body.classList.contains("site-locked") || event.isComposing || event.defaultPrevented) return;
+      document.body.classList.contains("site-locked") || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
   if (event.key === "F2" && !event.repeat) {
     event.preventDefault();
     setPointerHidden(!els.taskContent.classList.contains("pointer-hidden"));
   }
   if (event.key === "Escape") setPointerHidden(false);
 
-  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || els.helpDialog.open || els.exitDialog.open ||
-      event.target.closest("input, textarea, [contenteditable], select, .plan-scroll")) return;
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || els.helpDialog.open || els.exitDialog.open) return;
+  const target = event.target;
+  if (event.key === "Enter") {
+    if (enterFields.has(target) && !target.readOnly) {
+      event.preventDefault();
+      if (!event.repeat) els.next.click();
+    } else if (state.phase === "ai-response" && (target === els.sendAi || target === document.body)) {
+      event.preventDefault();
+      if (!event.repeat) els.sendAi.click();
+    } else if (event.repeat && els.taskPanel.contains(target)) {
+      event.preventDefault();
+    }
+    return;
+  }
+  if (target.closest("input, textarea, [contenteditable], select, .plan-scroll")) return;
   const button = arrowButtons.get(event.key);
   if (!button) return;
   event.preventDefault();

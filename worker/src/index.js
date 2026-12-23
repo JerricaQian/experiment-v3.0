@@ -269,14 +269,17 @@ function validText(value, maxLength) {
   return typeof value === "string" && value.length <= maxLength && Boolean(value.trim());
 }
 
-function validateTaskContent(content) {
+function validateTaskContent(content, fallbackInstructions) {
   const stageCount = defaultTaskContent.stages.length;
   const stages = content?.stages;
   if (!Array.isArray(stages) || stages.length !== stageCount || !stages.every(name => validText(name, 48))) {
     return { error: "请填写所有阶段名称，每个名称最多 48 字。" };
   }
   const instructionKeys = Object.keys(defaultTaskContent.instructions);
-  const instructions = Object.fromEntries(instructionKeys.map(key => [key, content.instructions?.[key]]));
+  const incomingInstructions = content.instructions ?? {};
+  const instructions = Object.fromEntries(instructionKeys.map(key => [
+    key, Object.hasOwn(incomingInstructions, key) ? incomingInstructions[key] : fallbackInstructions[key]
+  ]));
   if (!Object.values(instructions).every(value => validText(value, 400))) {
     return { error: "请填写所有引导文字，每项最多 400 字。" };
   }
@@ -295,7 +298,9 @@ function validateTaskContent(content) {
 }
 
 function taskContentRelease(row) {
-  return { version: row.version, content: JSON.parse(row.content), publishedAt: row.published_at };
+  const content = JSON.parse(row.content);
+  content.instructions = { ...defaultTaskContent.instructions, ...content.instructions };
+  return { version: row.version, content, publishedAt: row.published_at };
 }
 
 async function latestTaskContent(db) {
@@ -312,7 +317,10 @@ async function taskContentRoute(request, pathname, db, origin) {
     if (!Number.isSafeInteger(body?.baseVersion) || body.baseVersion < 1) {
       return json({ error: "文案版本无效，请重新打开编辑器。" }, 400, origin);
     }
-    const validated = validateTaskContent(body.content);
+    const current = await latestTaskContent(db);
+    const conflict = { error: "已有新版文案发布。请保存当前草稿，并与新版核对后再发布。" };
+    if (body.baseVersion !== current.version) return json(conflict, 409, origin);
+    const validated = validateTaskContent(body.content, current.content.instructions);
     if (validated.error) return json({ error: validated.error }, 400, origin);
     const row = await db.prepare(`INSERT INTO task_content_versions (content, published_at)
       SELECT ?, ? WHERE (SELECT MAX(version) FROM task_content_versions) = ?
@@ -320,7 +328,7 @@ async function taskContentRoute(request, pathname, db, origin) {
       .bind(JSON.stringify(validated.content), new Date().toISOString(), body.baseVersion).first();
     return row
       ? json(taskContentRelease(row), 201, origin)
-      : json({ error: "已有新版文案发布。请保存当前草稿，并与新版核对后再发布。" }, 409, origin);
+      : json(conflict, 409, origin);
   }
   return json({ error: "Not found" }, 404, origin);
 }

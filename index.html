@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=header-exit-1" />
+    <link rel="stylesheet" href="styles.css?v=round-intro-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -93,6 +93,7 @@
             <div class="task-content" id="taskContent">
               <div class="task-stimulus" id="taskStimulus">
                 <div class="task-copy">
+                  <p class="round-intro is-hidden" id="roundIntro"></p>
                   <div class="is-hidden" id="stageView">
                     <h2 id="stageTitle"></h2>
                   </div>
@@ -101,6 +102,8 @@
                       <p id="taskPrompt"></p>
                       <div class="task-case is-hidden" id="taskCase"></div>
                     </div>
+                    <p class="task-hint" id="questionBellHint"></p>
+                    <p class="task-hint is-hidden" id="modeQuestionHint"></p>
                   </div>
                   <div class="answer-field is-hidden" id="initialField">
                     <h2 id="initialTitle"></h2>
@@ -120,6 +123,7 @@
                     <h2 id="recallTitle"></h2>
                     <label class="sr-only" for="taskReview">回顾记录</label>
                     <textarea id="taskReview" rows="4"></textarea>
+                    <p class="task-hint" id="recallBellHint"></p>
                   </div>
                 </div>
               </div>
@@ -129,7 +133,7 @@
                   <div class="ai-answer" id="aiAnswer" role="status"></div>
                   <p class="thinking-instruction is-hidden" id="aiInstruction"></p>
                   <div class="chat-actions">
-                    <button class="button button-secondary input-action" id="sendAi" type="button">生成 AI 回答</button>
+                    <button class="button button-secondary input-action" id="sendAi" type="button" aria-keyshortcuts="Enter">生成 AI 回答</button>
                     <p class="ai-footnote" id="aiFootnote" role="status"></p>
                   </div>
                 </div>
@@ -249,6 +253,7 @@
       <ol class="dialog-list">
         <li>使用左右箭头逐页切换。no AI模式单独呈现阶段名和题目，思考结束后可录入回顾。
           <br>C、P、G 都先填写初步想法。H 试次根据初步想法继续思考，A 试次结合 AI 回复继续思考，然后填写最终想法并口述回顾。</li>
+        <li>按 Enter 提交填写内容或发送给 AI，输入框内可用 Shift+Enter 换行。</li>
         <li>点击「按铃」或按 ↑／↓ 记录当前时间。输入框内的方向键用于移动光标。F2 可切换任务区的指针显示（部分 Mac 需按 Fn + F2）。</li>
         <li>左箭头可返回当前任务的上一步。「换题重做」使用下一套备用题重新开始当前轮。</li>
       </ol>
@@ -259,9 +264,9 @@
     <script src="questions.js?v=task-content-1"></script>
     <script src="experiment-plan.js?v=task-content-1"></script>
     <script src="site-access.js?v=site-access-1"></script>
-    <script src="app.js?v=arrow-keys-1"></script>
+    <script src="app.js?v=round-intro-1"></script>
     <script src="prompt-settings.js?v=task-content-1"></script>
-    <script src="task-content-editor.js?v=task-content-1"></script>
+    <script src="task-content-editor.js?v=round-intro-1"></script>
     <script src="voice.js?v=cpg-5"></script>
   </body>
 </html>

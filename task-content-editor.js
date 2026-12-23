@@ -24,7 +24,14 @@
     retryAi: "重试 AI 回复按钮",
     waitingAi: "等待 AI 回复时的提示",
     initialRequired: "初步想法留空时的提示",
-    finalRequired: "最终想法留空时的提示"
+    finalRequired: "最终想法留空时的提示",
+    questionBellHint: "题目页敲铃提醒",
+    recallBellHint: "口述页敲铃提醒",
+    noAiIntro: "No AI 阶段介绍",
+    cpgIntro: "CPG 阶段介绍",
+    modeC: "C 模式介绍与题目页提示",
+    modeP: "P 模式介绍与题目页提示",
+    modeG: "G 模式介绍与题目页提示"
   };
 
   let release;
@@ -95,7 +102,9 @@
   function readDraft() {
     try {
       const stored = JSON.parse(localStorage.getItem(draftKey(release.version)));
-      if (stored?.questions && stored.instructions && Array.isArray(stored.stages)) return stored;
+      if (stored?.questions && stored.instructions && Array.isArray(stored.stages)) {
+        return { ...stored, instructions: { ...release.content.instructions, ...stored.instructions } };
+      }
     } catch { /* Local storage may be disabled. */ }
     return structuredClone(release.content);
   }

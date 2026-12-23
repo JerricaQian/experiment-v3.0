@@ -2,14 +2,20 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import worker from "../src/index.js";
+import defaultTaskContent from "../../task-content.json" with { type: "json" };
 
-function testDatabase(legacy) {
+function testDatabase(legacy, taskRelease) {
   const db = new DatabaseSync(":memory:");
   if (legacy) {
     db.exec(`CREATE TABLE prompt_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, prompts TEXT NOT NULL, published_at TEXT NOT NULL);
       CREATE TABLE prompt_sessions (id TEXT PRIMARY KEY, version INTEGER NOT NULL REFERENCES prompt_versions(version));`);
     db.prepare("INSERT INTO prompt_versions (prompts, published_at) VALUES (?, ?)").run(JSON.stringify(legacy.prompts), "2026-11-16");
     db.prepare("INSERT INTO prompt_sessions (id, version) VALUES (?, 1)").run(legacy.sessionId);
+  }
+  if (taskRelease) {
+    db.exec("CREATE TABLE task_content_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, published_at TEXT NOT NULL)");
+    db.prepare("INSERT INTO task_content_versions (version, content, published_at) VALUES (?, ?, ?)")
+      .run(taskRelease.version, JSON.stringify(taskRelease.content), "2026-12-23");
   }
   return {
     prepare(sql) {
@@ -210,4 +216,40 @@ test("editing task copy creates a new version while existing experiment snapshot
   assert.equal(newSession.version, originalSession.version);
   const legacy = await (await call("prompt-session?protocol=cpg", "POST", undefined, token)).json();
   assert.equal(legacy.taskContent, undefined);
+});
+
+test("new guidance appears for a published older release without replacing its edits or version number", async () => {
+  const content = structuredClone(defaultTaskContent);
+  const newKeys = ["questionBellHint", "recallBellHint", "noAiIntro", "cpgIntro", "modeC", "modeP", "modeG"];
+  for (const key of newKeys) delete content.instructions[key];
+  content.stages[1] = "已有阶段标题";
+  content.questions.T03.prompts[0] = "已发布的题干";
+  content.instructions.recallTitle = "已发布的口述指引";
+
+  const origin = "https://fieldwork.test";
+  const password = "local-site-password";
+  const env = { ALLOWED_ORIGIN: origin, SITE_PASSWORD: password,
+    PROMPTS_DB: testDatabase(undefined, { version: 5, content }) };
+  const call = (path, method, body, token) => worker.fetch(new Request(`https://worker.test/api/${path}`, {
+    method, headers: { Origin: origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }), env);
+
+  const { token } = await (await call("site-access", "POST", { password })).json();
+  const sessionReply = await (await call("prompt-session?protocol=cpg&content=1", "POST", undefined, token)).json();
+  assert.equal(sessionReply.taskContent.version, 5);
+  assert.deepEqual(sessionReply.taskContent.content, {
+    ...content, instructions: { ...defaultTaskContent.instructions, ...content.instructions }
+  });
+  const draft = structuredClone(sessionReply.taskContent.content);
+  draft.instructions.questionBellHint = "调整后的敲铃提示";
+  const latest = await (await call("task-content/publish", "POST", { baseVersion: 5, content: draft }, token)).json();
+  assert.equal(latest.version, 6);
+
+  const oldClient = structuredClone(content);
+  oldClient.questions.T03.prompts[0] = "旧版编辑器保存的题干";
+  const next = await (await call("task-content/publish", "POST", { baseVersion: 6, content: oldClient }, token)).json();
+  assert.equal(next.version, 7);
+  assert.equal(next.content.instructions.questionBellHint, draft.instructions.questionBellHint);
+  assert.equal(next.content.questions.T03.prompts[0], oldClient.questions.T03.prompts[0]);
 });
