@@ -55,6 +55,13 @@ function questionAt(questionSet, stageIndex) {
   return {
     ...stage,
     prompt: questionSet.prompts[stageIndex],
-    caseText: stage.key === "analogy" ? keepCase : ""
+    caseTitle: stage.key === "analogy" ? questionSet.caseTitle : "",
+    caseText: stage.key === "analogy" ? questionSet.caseText : ""
   };
+}
+
+function trialPath(mode, source) {
+  if (mode === "no-ai") return ["resting", "question", "thinking", "recall"];
+  if (source === "H") return ["resting", "question", "initial", "human-response"];
+  return ["resting", "question", "ai-response"];
 }

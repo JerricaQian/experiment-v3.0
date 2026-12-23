@@ -35,14 +35,26 @@ test("each participant gets seven distinct rounds and a complementary H/A pair f
   }
 });
 
-test("all seven main sets and both replacements have seven questions and the same Keep case", () => {
+test("each main and reserve set presents its matched reference only during analogy", () => {
   const sets = evaluate('questionSets.map(set => stages.map((_, index) => questionAt(set, index)))');
-  assert.equal(sets.length, 9);
-  assert.equal(new Set(sets.map(set => set[3].caseText)).size, 1);
-  assert.match(sets[0][3].caseText, /^Keep/);
+  const expected = [
+    "社区球场预约板", "城市漫步卡", "图书馆安静区", "社区工具柜", "市集导览板",
+    "共享休息空间的座位翻牌", "自助书架", "公园路线牌", "学校共享冰箱"
+  ];
+  assert.deepEqual(sets.map(set => set[3].caseTitle), expected);
+  assert.equal(new Set(sets.map(set => set[3].caseText)).size, expected.length);
   for (const set of sets) {
     assert.equal(set.length, 7);
     assert.ok(set.every(({ prompt }) => prompt.trim()));
     assert.deepEqual(set.filter(({ caseText }) => caseText).map(({ key }) => key), ["analogy"]);
   }
+});
+
+test("only C/P/G H trials have an initial thought page before the human answer", () => {
+  const paths = evaluate('[trialPath("no-ai", "H"), trialPath("P", "H"), trialPath("C", "A")]');
+  assert.deepEqual(paths, [
+    ["resting", "question", "thinking", "recall"],
+    ["resting", "question", "initial", "human-response"],
+    ["resting", "question", "ai-response"]
+  ]);
 });

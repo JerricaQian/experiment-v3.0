@@ -92,10 +92,30 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .timer { display: block; font-family: var(--mono); font-size: 32px; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -.06em; margin-top: 2px; }
 .progress-bar { background: var(--line); height: 2px; width: 100%; }
 .progress-bar > div { background: var(--black); height: 2px; transition: width .25s ease; width: 10%; }
-.stepper { display: grid; gap: var(--space-2); grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin: 0; }
-.mode-tab { align-items: center; background: var(--white); border: 1px solid var(--line); color: var(--muted); display: grid; font-family: var(--mono); font-size: 12px; gap: 4px; justify-items: center; list-style: none; padding: 7px 4px; text-align: center; }
-.mode-tab.active, .mode-tab.done { border-color: var(--black); color: var(--black); font-weight: 700; }
-.mode-tab.active { background: var(--black); color: var(--white); }
+.plan-panel { min-width: 0; }
+.plan-key { display: flex; flex-wrap: wrap; font-size: 12px; gap: 6px 16px; justify-content: flex-end; margin: 0 0 5px; }
+.plan-key > span { align-items: center; display: inline-flex; gap: 4px; }
+.plan-key .plan-pill { min-height: 17px; min-width: 19px; }
+.plan-scroll { border: 1px solid var(--line); max-height: clamp(105px, 34dvh, 260px); overflow: auto; }
+.plan-scroll:focus-visible { outline: 2px solid var(--black); outline-offset: 2px; }
+.plan-table { border-collapse: separate; border-spacing: 0; font-size: 12px; text-align: center; width: 100%; }
+.plan-table :is(th, td) { padding: 2px 6px; white-space: nowrap; }
+.plan-table thead th { background: var(--soft); font-weight: 600; position: sticky; top: 0; z-index: 1; }
+.plan-table thead th { border-bottom: 1px solid var(--line); }
+.plan-table tbody + tbody tr:first-child > * { border-top: 1px solid var(--line); }
+.plan-table th[scope="row"] { color: var(--muted); font-weight: 500; }
+.plan-table .plan-mode { background: var(--white); color: var(--ink); font-weight: 650; text-align: start; width: 10%; }
+.plan-mode span { margin-inline: 3px; }
+.plan-mode span + span { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 500; }
+.stage-short { display: none; }
+.active-round { background: #f0f3f7; }
+.active-round th[scope="row"] { color: var(--black); font-weight: 650; }
+.plan-pill { align-items: center; border: 1px solid transparent; border-radius: 3px; display: inline-flex; font-family: var(--mono); font-size: 11px; font-weight: 700; gap: 3px; justify-content: center; min-height: 19px; min-width: 28px; padding: 0 3px; }
+.plan-pill.source-h { background: #ededeb; color: #303437; }
+.plan-pill.source-a { background: #dceafd; color: #174478; }
+.plan-pill.source-solo { background: #f5f5f3; color: #444; }
+.plan-pill.is-current { border-color: #111827; box-shadow: 0 0 0 1px #111827; }
+.plan-pill small { font-size: 10px; }
 .work-layout { min-height: 0; }
 .task-panel { border: 1px solid var(--black); display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; width: 100%; }
 .task-content { display: grid; flex: 1; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; position: relative; }
@@ -103,6 +123,8 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .task-stimulus.is-hidden { display: none; }
 .task-copy { display: grid; gap: clamp(8px, 2vh, 20px); width: min(100%, 930px); margin: auto; text-align: center; }
 .task-content h2 { font-size: clamp(24px, 3.1vw, 36px); font-weight: 600; letter-spacing: -.04em; margin: 0; }
+.question-view:not(.is-hidden) { display: grid; gap: clamp(8px, 2vh, 20px); }
+.task-instruction { color: #374151; font-size: 14px; margin: 0; }
 .prompt-box p { font-size: 16px; line-height: 1.65; margin: 0; }
 .case-study { border-top: 1px solid var(--line); padding-top: var(--space-4); }
 .case-study h3 { font-size: 15px; margin: 0 0 6px; }
@@ -112,10 +134,10 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .answer-field textarea { min-height: 90px; resize: vertical; width: 100%; }
 .initial-thought { background: var(--soft); color: var(--muted); font-size: 14px; line-height: 1.65; margin: 0; overflow-wrap: anywhere; padding: 10px 12px; text-align: start; white-space: pre-wrap; }
 .initial-thought:empty { display: none; }
-.ai-initial { margin-block: var(--space-3); }
 .ai-answer { border: 1px solid var(--line); font-size: 16px; line-height: 1.75; margin-block: var(--space-3); overflow-wrap: anywhere; padding: 14px; text-align: start; white-space: pre-wrap; }
 .ai-answer:empty { display: none; }
-.task-actions { border-top: 1px solid var(--black); display: grid; gap: var(--space-2); grid-template-columns: 44px 44px max-content minmax(0, 1fr) max-content; padding: clamp(8px, 1.6vh, 16px); }
+.task-actions { border-top: 1px solid var(--black); display: grid; gap: var(--space-2); grid-template-columns: 44px max-content max-content minmax(0, 1fr) max-content; padding: clamp(8px, 1.6vh, 16px); }
+.task-actions .next-button { gap: 8px; }
 .task-actions .arrow-button { font-size: 22px; line-height: 1; padding: 0; }
 #refreshMode { grid-column: -2; }
 .ai-card { background: var(--white); border-top: 1px solid var(--line); color: var(--black); justify-self: center; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: clamp(12px, 2vw, 24px); width: min(calc(100% - 24px), 760px); }
@@ -183,13 +205,19 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 }
 @media (max-width: 460px) {
   .field-row { align-items: stretch; flex-direction: column; }
-  .mode-tab { gap: 4px; padding: 0 4px; }
   .header-actions { gap: 6px; }
-  .task-actions { grid-template-columns: 44px 44px minmax(0, 1fr) max-content; }
+  .task-actions { grid-template-columns: 44px max-content minmax(0, 1fr) max-content; }
+  .task-actions .next-button, #refreshMode { padding-inline: 10px; }
   #bellButton { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
   #refreshMode { grid-row: 1; }
 }
 @media (max-width: 600px) {
+  .plan-table { font-size: 11px; }
+  .plan-table :is(th, td) { padding-inline: 2px; }
+  .plan-mode span { display: block; }
+  .plan-pill { min-width: 22px; }
+  .stage-full { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; width: 1px; }
+  .stage-short { display: inline; }
   .fixation-cross { height: min(42vw, 35dvh, 160px); width: min(42vw, 35dvh, 160px); }
   .fixation-cross::before { height: 8px; }
   .fixation-cross::after { width: 8px; }

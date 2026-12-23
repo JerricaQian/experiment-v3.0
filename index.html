@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=cpg-1" />
+    <link rel="stylesheet" href="styles.css?v=cpg-2" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -79,34 +79,46 @@
         </div>
 
         <div class="progress-bar" id="progressBar" role="progressbar" aria-label="已完成任务数" aria-valuemin="0" aria-valuemax="49" aria-valuenow="0"><div id="progressIndicator"></div></div>
-        <ul class="stepper" id="stepper" aria-label="各模式进度"></ul>
+        <section class="plan-panel" aria-label="各模式进度与回答安排">
+          <p class="plan-key"><span><b class="plan-pill source-h">H</b> 本人回答</span><span><b class="plan-pill source-a">A</b> AI 回答</span><span><b class="plan-pill is-current">·</b> 当前任务</span><span>✓ 已完成</span></p>
+          <div class="plan-scroll" role="region" aria-label="七轮设计活动安排" tabindex="0">
+            <table class="plan-table" id="stepper"></table>
+          </div>
+        </section>
 
         <div class="work-layout" id="workLayout">
           <article class="task-panel" id="taskPanel" aria-labelledby="taskTitle">
             <div class="task-content" id="taskContent">
               <div class="task-stimulus" id="taskStimulus">
                 <div class="task-copy">
-                  <h2 id="taskTitle"></h2>
-                  <div class="prompt-box"><p id="taskPrompt"></p></div>
-                  <section class="case-study is-hidden" id="caseStudy" aria-labelledby="caseTitle">
-                    <h3 id="caseTitle">Keep 案例</h3>
-                    <div id="caseContent"></div>
-                  </section>
-                  <div class="answer-field" id="initialField">
-                    <label for="initialInput">初步想法</label>
+                  <div class="question-view" id="questionView">
+                    <h2 id="taskTitle"></h2>
+                    <div class="prompt-box"><p id="taskPrompt"></p></div>
+                    <section class="case-study is-hidden" id="caseStudy" aria-labelledby="caseTitle">
+                      <h3 id="caseTitle"></h3>
+                      <div id="caseContent"></div>
+                    </section>
+                    <p class="task-instruction is-hidden" id="thinkingInstruction">请独立思考。</p>
+                  </div>
+                  <div class="answer-field is-hidden" id="initialField">
+                    <h2 id="initialTitle">填写初步想法</h2>
+                    <label class="sr-only" for="initialInput">初步想法</label>
                     <textarea id="initialInput" rows="3" placeholder="尚未形成想法时，可写「暂无」。"></textarea>
                   </div>
                   <div class="answer-field is-hidden" id="humanField">
+                    <h2 id="humanTitle">继续思考</h2>
                     <p class="initial-thought" id="initialThought"></p>
                     <label for="humanAnswer">请在初步想法的基础上继续思考，并写下你的回答。</label>
                     <textarea id="humanAnswer" rows="4"></textarea>
+                  </div>
+                  <div class="is-hidden" id="oralRecall">
+                    <h2 id="recallTitle">请口述刚刚的想法生成的过程</h2>
                   </div>
                 </div>
               </div>
               <section class="ai-card is-hidden" id="aiCard" aria-labelledby="aiTitle">
                 <div class="ai-copy">
                   <h2 id="aiTitle">AI 回答</h2>
-                  <p class="initial-thought ai-initial" id="aiInitial"></p>
                   <div class="ai-answer" id="aiAnswer" role="status"></div>
                   <div class="chat-actions">
                     <button class="button button-secondary input-action" id="sendAi" type="button">生成 AI 回答</button>
@@ -120,7 +132,7 @@
             </div>
             <div class="task-actions">
               <button class="button button-secondary arrow-button" id="previousButton" type="button" aria-label="上一步" title="上一步">←</button>
-              <button class="button button-secondary arrow-button" id="nextButton" type="button" aria-label="下一步" title="下一步">→</button>
+              <button class="button button-secondary next-button" id="nextButton" type="button"><span id="nextLabel">查看题目</span><span aria-hidden="true">→</span></button>
               <button class="button button-primary" id="bellButton" type="button">按铃</button>
               <button class="button button-secondary" id="refreshMode" type="button">换题重做</button>
             </div>
@@ -180,7 +192,8 @@
     <dialog id="helpDialog" aria-labelledby="helpTitle">
       <div class="dialog-header"><h2 id="helpTitle">实验须知</h2><button class="icon-button" id="closeHelp" type="button" aria-label="关闭说明">×</button></div>
       <ol class="dialog-list">
-        <li>用右箭头结束静息并查看题目。填写初步想法后继续，按页面提示自行进一步思考或查看 AI 的回答。</li>
+        <li>用右箭头结束静息并查看题目。no AI模式先独立思考，再口述想法生成过程。
+          <br>C、P、G 的 H 试次填写初步想法后继续思考。A 试次直接进入 AI 回答页。</li>
         <li>「按铃」记录当前时间。输入框和按钮支持鼠标和键盘。F2 可切换任务区的指针显示（部分 Mac 需按 Fn + F2）。</li>
         <li>左箭头可返回当前任务的上一步。「换题重做」使用下一套备用题重新开始当前轮。</li>
       </ol>
@@ -188,11 +201,11 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="config.js?v=github-pages-1"></script>
-    <script src="questions.js?v=cpg-1"></script>
-    <script src="experiment-plan.js?v=cpg-1"></script>
+    <script src="questions.js?v=cpg-2"></script>
+    <script src="experiment-plan.js?v=cpg-2"></script>
     <script src="site-access.js?v=site-access-1"></script>
-    <script src="app.js?v=cpg-1"></script>
-    <script src="prompt-settings.js?v=cpg-1"></script>
+    <script src="app.js?v=cpg-2"></script>
+    <script src="prompt-settings.js?v=cpg-2"></script>
     <script src="voice.js?v=cpg-1"></script>
   </body>
 </html>

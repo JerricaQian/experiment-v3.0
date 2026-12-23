@@ -41,7 +41,7 @@
 
   function showSampleTask() {
     const task = questionAt(primaryQuestionSets[0], testStage.selectedIndex);
-    testTask.value = [task.prompt, task.caseText].filter(Boolean).join("\n\n");
+    testTask.value = [task.prompt, task.caseText && `参考案例 · ${task.caseTitle}\n${task.caseText}`].filter(Boolean).join("\n\n");
     testOutput.textContent = "";
   }
 
