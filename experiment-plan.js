@@ -60,7 +60,7 @@ function questionAt(questionSet, stageIndex) {
 }
 
 function trialPath(mode, source) {
-  if (mode === "no-ai") return ["resting", "question", "thinking", "recall"];
+  if (mode === "no-ai") return ["stage", "resting", "question", "recall"];
   if (source === "H") return ["resting", "question", "initial", "human-response"];
-  return ["resting", "question", "ai-response"];
+  return ["resting", "question", "initial", "ai-response"];
 }

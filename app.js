@@ -2,9 +2,9 @@
 
 const taskSeconds = 90;
 const responseLimit = 1500;
-const timedPhases = new Set(["thinking", "initial", "human-response", "ai-response"]);
+const timedPhases = new Set(["initial", "human-response", "ai-response"]);
 const phaseAnchors = {
-  question: "rest_ended", thinking: "independent_thinking_opened", recall: "oral_recall_shown",
+  stage: "stage_shown", resting: "rest_started", question: "rest_ended", recall: "oral_recall_shown",
   initial: "initial_opened", "human-response": "human_response_opened", "ai-response": "ai_response_opened"
 };
 
@@ -21,7 +21,8 @@ const els = {
   start: $("#startExperimentButton"), promptSettings: $("#promptSettingsButton"), condition: $("#conditionLabel"),
   workspaceTitle: $("#workspaceTitle"), taskTitle: $("#taskTitle"), taskPrompt: $("#taskPrompt"),
   promptBox: $("#promptBox"),
-  questionView: $("#questionView"), thinkingInstruction: $("#thinkingInstruction"), oralRecall: $("#oralRecall"),
+  stageView: $("#stageView"), stageTitle: $("#stageTitle"), questionView: $("#questionView"),
+  oralRecall: $("#oralRecall"), taskReview: $("#taskReview"),
   initialField: $("#initialField"),
   initialInput: $("#initialInput"), humanField: $("#humanField"), initialThought: $("#initialThought"),
   humanAnswer: $("#humanAnswer"), timer: $("#timer"), taskTimer: $("#taskTimer"),
@@ -49,6 +50,9 @@ function currentTrial() { return currentAttempt().trials[state.stageIndex]; }
 function currentQuestion() { return questionAt(currentAttempt().questionSet, state.stageIndex); }
 function modeLabel(mode) { return modes.find(item => item.id === mode).label; }
 function currentPath() { return trialPath(currentRound().mode, currentTrial().source); }
+function isTimedPhase(phase) {
+  return timedPhases.has(phase) || (phase === "question" && currentRound().mode === "no-ai");
+}
 function nextPhase() {
   const path = currentPath();
   return path[path.indexOf(state.phase) + 1];
@@ -135,7 +139,7 @@ function startTimer() {
 function updateTaskActions() {
   const trial = currentTrial();
   const aiPage = state.phase === "ai-response";
-  els.previous.disabled = state.phase === "resting" || trial.pending || trial.finished || (aiPage && Boolean(trial.response));
+  els.previous.disabled = state.phase === currentPath()[0] || trial.pending || trial.finished || (aiPage && Boolean(trial.response));
   els.next.disabled = trial.pending || (aiPage && !trial.response);
   els.refreshMode.disabled = trial.pending || state.nextReserve >= reserveQuestionSets.length || trial.finished;
   els.sendAi.disabled = trial.pending || Boolean(trial.response);
@@ -153,23 +157,27 @@ function renderTask() {
   const aiPage = phase === "ai-response";
   const initialPage = phase === "initial";
   const humanPage = phase === "human-response";
-  const questionPage = phase === "question" || phase === "thinking";
+  const independent = round.mode === "no-ai";
+  const recallPage = phase === "recall";
   const label = modeLabel(round.mode);
   const modeTask = (round.modeRound - 1) * stages.length + state.stageIndex + 1;
   const total = modes.find(mode => mode.id === round.mode).taskCount;
   els.workspaceTitle.textContent = label;
   els.condition.textContent = `第 ${state.roundIndex + 1} / ${state.rounds.length} 轮 · 本模式第 ${modeTask} / ${total} 项`;
-  els.taskTitle.textContent = question.heading;
+  els.stageTitle.textContent = question.name;
+  els.taskTitle.textContent = independent ? "" : question.heading;
+  els.taskTitle.classList.toggle("is-hidden", independent);
   els.taskPrompt.textContent = question.prompt;
   els.promptBox.classList.toggle("case-prompt", question.key === "analogy");
-  const titles = { resting: "restScreen", initial: "initialTitle", "human-response": "humanTitle", "ai-response": "aiTitle", recall: "recallTitle" };
-  els.taskPanel.setAttribute("aria-labelledby", titles[phase] || "taskTitle");
+  const titles = { stage: "stageTitle", resting: "restScreen", initial: "initialTitle",
+    "human-response": "humanTitle", "ai-response": "aiTitle", recall: "recallTitle" };
+  els.taskPanel.setAttribute("aria-labelledby", titles[phase] || (independent ? "taskPrompt" : "taskTitle"));
   els.restScreen.classList.toggle("is-hidden", !resting);
   els.taskStimulus.classList.toggle("is-hidden", resting || aiPage);
-  els.questionView.classList.toggle("is-hidden", !questionPage);
-  els.thinkingInstruction.classList.toggle("is-hidden", phase !== "thinking");
-  els.oralRecall.classList.toggle("is-hidden", phase !== "recall");
-  els.taskTimer.classList.toggle("is-concealed", !timedPhases.has(phase) || aiPage);
+  els.stageView.classList.toggle("is-hidden", phase !== "stage");
+  els.questionView.classList.toggle("is-hidden", phase !== "question");
+  els.oralRecall.classList.toggle("is-hidden", !recallPage);
+  els.taskTimer.classList.toggle("is-concealed", !isTimedPhase(phase) || aiPage);
   els.aiCard.classList.toggle("is-hidden", !aiPage);
   els.initialField.classList.toggle("is-hidden", !initialPage);
   els.humanField.classList.toggle("is-hidden", !humanPage);
@@ -177,6 +185,8 @@ function renderTask() {
   els.initialInput.value = trial.initial;
   els.humanAnswer.disabled = !humanPage || trial.finished;
   els.humanAnswer.value = humanPage ? trial.response : "";
+  els.taskReview.disabled = !recallPage || trial.finished;
+  els.taskReview.value = recallPage ? trial.response : "";
   els.initialThought.textContent = trial.initial;
   els.aiAnswer.textContent = aiPage ? trial.response : "";
   els.taskStimulus.scrollTop = 0;
@@ -186,11 +196,11 @@ function renderTask() {
   updateTaskActions();
 }
 
-function enterPhase(phase, anchor) {
+function enterPhase(phase, anchor = phaseAnchors[phase]) {
   stopTimer();
   state.phase = phase;
   logAnchor(anchor);
-  if (timedPhases.has(phase)) {
+  if (isTimedPhase(phase)) {
     const trial = currentTrial();
     if (!trial.thinkingStarted) {
       trial.thinkingStarted = true;
@@ -200,7 +210,7 @@ function enterPhase(phase, anchor) {
     els.toast.classList.remove("show");
   }
   renderTask();
-  const inputByPhase = { initial: els.initialInput, "human-response": els.humanAnswer, "ai-response": els.sendAi };
+  const inputByPhase = { initial: els.initialInput, "human-response": els.humanAnswer, "ai-response": els.sendAi, recall: els.taskReview };
   (inputByPhase[phase] || els.next).focus({ preventScroll: true });
 }
 
@@ -226,8 +236,8 @@ function advanceTask() {
   const next = nextPhase();
   if (next) {
     if (phase === "initial") logAnchor("initial_submitted");
-    if (phase === "thinking") logAnchor("thinking_ended");
-    enterPhase(next, phaseAnchors[next]);
+    if (next === "recall") logAnchor("thinking_ended");
+    enterPhase(next);
     return;
   }
 
@@ -244,7 +254,7 @@ function advanceTask() {
     completeExperiment();
     return;
   }
-  enterPhase("resting", "rest_started");
+  enterPhase(currentPath()[0]);
 }
 
 function previousStep() {
@@ -260,18 +270,20 @@ function repeatRound() {
   const replacement = reserveQuestionSets[state.nextReserve++];
   round.attempts.push(createAttempt(round, replacement));
   state.stageIndex = 0;
-  enterPhase("resting", "rest_started");
+  enterPhase(currentPath()[0]);
 }
 
 function aiInput() {
   const prior = currentAttempt().trials.slice(0, state.stageIndex)
     .flatMap((item, index) => item.response.trim() ? [`${stages[index].name}（${item.source}）：${item.response.trim()}`] : []).join("\n");
-  return prior ? `此前活动的回答按产生顺序列在下方，当前回答请以本轮题目为准。\n${prior}`.slice(0, 12000) : "";
+  const initial = `本题初步想法：\n${currentTrial().initial.trim()}`;
+  const context = prior ? `\n\n此前活动的回答（供参考）：\n${prior}` : "";
+  return (initial + context).slice(0, 12000);
 }
 
 async function sendAiMessage() {
   const trial = currentTrial();
-  if (trial.source !== "A" || state.phase !== "ai-response" || trial.pending || trial.response) return;
+  if (state.phase !== "ai-response" || !trial.initial.trim() || trial.pending || trial.response) return;
   const session = state;
   const question = currentQuestion();
   trial.pending = true;
@@ -367,7 +379,7 @@ async function startExperiment(event) {
   setPointerHidden(true);
   els.fullscreen.classList.remove("is-hidden");
   els.promptSettings.classList.add("is-hidden");
-  enterPhase("resting", "rest_started");
+  enterPhase(currentPath()[0]);
 }
 
 function resetToHome() {
@@ -413,9 +425,9 @@ function exportData() {
           `${stageIndex + 1} · ${question.name} · 回答来源 ${sourceLabel}`, `题干：${question.prompt}`);
         lines.push("", "【时间锚点】");
         anchors.forEach(anchor => lines.push(`${anchor.timestamp}  ${anchor.type} · ${anchor.phase}`));
-        if (independent) return;
-        if (trial.source === "H") lines.push("", "【初步想法】", trial.initial);
-        lines.push("", trial.source === "A" ? "【AI 回答】" : "【本人进一步思考】");
+        if (!independent) lines.push("", "【初步想法】", trial.initial);
+        const responseLabel = independent ? "【口述回顾】" : trial.source === "A" ? "【AI 回答】" : "【本人进一步思考】";
+        lines.push("", responseLabel);
         if (trial.responseAt) lines.push(trial.responseAt);
         lines.push(trial.response);
       });
@@ -438,17 +450,19 @@ function completeExperiment() {
 }
 
 els.form.addEventListener("submit", startExperiment);
-els.initialInput.maxLength = els.humanAnswer.maxLength = responseLimit;
+els.initialInput.maxLength = els.humanAnswer.maxLength = els.taskReview.maxLength = responseLimit;
 els.initialInput.addEventListener("input", () => {
   const trial = currentTrial();
   trial.initial = els.initialInput.value;
-  trial.response = trial.responseAt = "";
+  trial.response = trial.responseAt = trial.aiError = "";
 });
-els.humanAnswer.addEventListener("input", () => {
-  const trial = currentTrial();
-  trial.response = els.humanAnswer.value;
-  trial.responseAt = beijingTimestamp();
-});
+for (const field of [els.humanAnswer, els.taskReview]) {
+  field.addEventListener("input", () => {
+    const trial = currentTrial();
+    trial.response = field.value;
+    trial.responseAt = field.value.trim() ? beijingTimestamp() : "";
+  });
+}
 $("#headerExport").addEventListener("click", exportData);
 $("#completionExport").addEventListener("click", exportData);
 $("#returnHome").addEventListener("click", resetToHome);

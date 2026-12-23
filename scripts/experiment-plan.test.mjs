@@ -52,11 +52,11 @@ test("the T01–T09 question bank preserves the numbered headings and inline ana
   });
 });
 
-test("only C/P/G H trials have an initial thought page before the human answer", () => {
+test("no AI has separate stage, question and recall pages while H and A both collect initial thoughts", () => {
   const paths = evaluate('[trialPath("no-ai", "H"), trialPath("P", "H"), trialPath("C", "A")]');
   assert.deepEqual(paths, [
-    ["resting", "question", "thinking", "recall"],
+    ["stage", "resting", "question", "recall"],
     ["resting", "question", "initial", "human-response"],
-    ["resting", "question", "ai-response"]
+    ["resting", "question", "initial", "ai-response"]
   ]);
 });

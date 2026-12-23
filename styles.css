@@ -124,10 +124,10 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .task-copy { display: grid; gap: clamp(8px, 2vh, 20px); width: min(100%, 930px); margin: auto; text-align: center; }
 .task-content h2 { font-size: clamp(24px, 3.1vw, 36px); font-weight: 600; letter-spacing: -.04em; margin: 0; }
 .question-view:not(.is-hidden) { display: grid; gap: clamp(8px, 2vh, 20px); }
-.task-instruction { color: #374151; font-size: 14px; margin: 0; }
 .prompt-box p { font-size: 16px; line-height: 1.65; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .case-prompt { text-align: start; }
 .answer-field:not(.is-hidden) { display: grid; gap: 8px; margin-inline: auto; text-align: start; width: min(100%, 700px); }
+.oral-recall h2 { text-align: center; }
 .answer-field label { font-size: 14px; }
 .answer-field textarea { min-height: 90px; resize: vertical; width: 100%; }
 .initial-thought { background: var(--soft); color: var(--muted); font-size: 14px; line-height: 1.65; margin: 0; overflow-wrap: anywhere; padding: 10px 12px; text-align: start; white-space: pre-wrap; }
