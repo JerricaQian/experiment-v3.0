@@ -12,7 +12,7 @@
   const testOutput = $("#promptTestOutput");
   const status = $("#promptSettingsStatus");
   const draftKey = "fieldwork:prompt-drafts:" + location.pathname;
-  let mode = "HC";
+  let mode = "C";
   let release = null;
   let drafts = null;
   let controller = null;
@@ -26,7 +26,7 @@
       options.method = "POST";
       options.body = JSON.stringify(body);
     }
-    return requestExperimentApi("prompt-settings" + path, options);
+    return requestExperimentApi("prompt-settings" + path + "?protocol=cpg", options);
   }
 
   function loadDrafts(published) {
@@ -40,8 +40,8 @@
   }
 
   function showSampleTask() {
-    const task = tasks.find(item => item.condition === mode && item.stageIndex === testStage.selectedIndex);
-    testTask.value = [task.prompt.replace(/^(题目|问题)[：:]\s*/, ""), task.caseHtml].filter(Boolean).join("\n");
+    const task = questionAt(primaryQuestionSets[0], testStage.selectedIndex);
+    testTask.value = [task.prompt, task.caseText].filter(Boolean).join("\n\n");
     testOutput.textContent = "";
   }
 
@@ -56,6 +56,9 @@
   }
 
   function showRelease(published) {
+    if (aiModes.some(id => !published.prompts?.[id])) {
+      throw new Error("C／P／G 实验服务正在更新，请稍后重试。");
+    }
     release = published;
     drafts = loadDrafts(published);
     $("#promptVersionLabel").textContent = `已发布 v${published.version}`;
@@ -97,7 +100,7 @@
     controller?.abort();
     controller = null;
     release = drafts = null;
-    mode = "HC";
+    mode = "C";
     editor.classList.add("is-hidden");
     editor.disabled = false;
     for (const field of [role, format, testInput, testTask]) field.value = "";

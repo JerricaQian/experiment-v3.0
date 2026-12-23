@@ -3,8 +3,14 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import worker from "../src/index.js";
 
-function testDatabase() {
+function testDatabase(legacy) {
   const db = new DatabaseSync(":memory:");
+  if (legacy) {
+    db.exec(`CREATE TABLE prompt_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, prompts TEXT NOT NULL, published_at TEXT NOT NULL);
+      CREATE TABLE prompt_sessions (id TEXT PRIMARY KEY, version INTEGER NOT NULL REFERENCES prompt_versions(version));`);
+    db.prepare("INSERT INTO prompt_versions (prompts, published_at) VALUES (?, ?)").run(JSON.stringify(legacy.prompts), "2026-11-16");
+    db.prepare("INSERT INTO prompt_sessions (id, version) VALUES (?, 1)").run(legacy.sessionId);
+  }
   return {
     prepare(sql) {
       const query = args => ({
@@ -102,4 +108,63 @@ test("the site password protects experiments and prompt settings while releases 
   t.mock.method(Date, "now", () => now + 25 * 60 * 60 * 1000);
   assert.equal((await call(settings, "GET", undefined, token)).status, 401);
   assert.equal((await call("/api/site-access", "POST", { password }, undefined, origin, "192.0.2.2")).status, 201);
+});
+
+test("C/P/G get independent versioned prompts while existing releases and sessions remain usable", async t => {
+  const origin = "https://fieldwork.test";
+  const password = "local-site-password";
+  const oldSessionId = crypto.randomUUID();
+  const legacy = { AC: { role: "旧版本独立指令", format: "" } };
+  const env = { ALLOWED_ORIGIN: origin, SITE_PASSWORD: password,
+    OPENAI_API_KEY: "test-key", PROMPTS_DB: testDatabase({ sessionId: oldSessionId, prompts: legacy }) };
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return Response.json({ choices: [{ message: { content: "第一句。\n第二句。\n第三句。" } }] });
+  });
+  const call = (path, method, body, token) => worker.fetch(new Request(`https://worker.test/api/${path}`, {
+    method,
+    headers: { Origin: origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }), env);
+
+  const { token } = await (await call("site-access", "POST", { password })).json();
+  const query = "?protocol=cpg";
+  const release = await (await call("prompt-settings" + query, "GET", undefined, token)).json();
+  assert.equal(release.version, 2);
+  assert.deepEqual(Object.keys(release.prompts), ["C", "P", "G"]);
+  const session = await (await call("prompt-session" + query, "POST", undefined, token)).json();
+  assert.equal(session.protocol, "cpg");
+  assert.equal(session.version, 2);
+
+  const task = { stage: "类比推理", taskPrompt: "请参照 Keep 案例", participantInput: "暂无" };
+  const cpgInstructions = { C: /连续进行三步推断/, P: /三个具有实质差异的独立判断/, G: /不限定不同信息之间的关系/ };
+  for (const [condition, instruction] of Object.entries(cpgInstructions)) {
+    const response = await call("ai", "POST", { ...task, condition, sessionId: session.sessionId }, token);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).text.split("\n").length, 3);
+    const prompt = requests.at(-1).messages[0].content;
+    assert.match(prompt, instruction);
+    assert.match(prompt, /本轮设计任务：请参照 Keep 案例/);
+    assert.doesNotMatch(prompt, /不得直接生成完整最终方案/);
+  }
+
+  const old = await call("ai", "POST", { ...task, condition: "AC", sessionId: oldSessionId }, token);
+  assert.equal((await old.json()).version, 1);
+  assert.match(requests.at(-1).messages[0].content, /旧版本独立指令/);
+  assert.equal((await call("ai", "POST", { ...task, condition: "C", sessionId: oldSessionId }, token)).status, 409);
+
+  const draft = { role: "调整后的 C 指令", format: "" };
+  const published = await call("prompt-settings/publish" + query, "POST", {
+    baseVersion: release.version, prompts: { ...release.prompts, C: draft }
+  }, token);
+  assert.equal((await published.json()).version, 3);
+  const newSession = await (await call("prompt-session" + query, "POST", undefined, token)).json();
+  for (const [active, expected] of [[session, cpgInstructions.C], [newSession, /调整后的 C 指令/]]) {
+    const response = await call("ai", "POST", { ...task, condition: "C", sessionId: active.sessionId }, token);
+    assert.equal((await response.json()).version, active.version);
+    assert.match(requests.at(-1).messages[0].content, expected);
+  }
+  const currentLegacy = await (await call("prompt-settings", "GET", undefined, token)).json();
+  assert.deepEqual(currentLegacy.prompts, legacy);
 });

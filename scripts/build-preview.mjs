@@ -4,9 +4,9 @@ const root = new URL("../", import.meta.url);
 const output = new URL("preview-dist/", root);
 const files = [
   "app.js",
-  "backup-questions.js",
+  "questions.js",
+  "experiment-plan.js",
   "config.js",
-  "hc.js",
   "prompt-settings.js",
   "site-access.js",
   "styles.css",

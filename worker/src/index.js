@@ -1,4 +1,4 @@
-const DEFAULT_PROMPTS = {
+const legacyPrompts = {
   HC: { role: "你是设计认知实验中的人组织协同助手。请按照参与者指定的当前认知任务提供具体分析、信息、关系或判断依据。不得主动改变下一步认知任务，不得代替参与者完成整个设计活动。输出应帮助参与者继续思考和整合。", format: "" },
   AC: {
     role: "你是设计认知实验中的 AI 组织协同助手。请根据当前设计活动、任务和参与者的初步想法，提出一个具体、明确的下一步认知工作，并说明参与者应如何开展。保持与当前活动和已有构思的连续性，不得直接代替参与者完成任务。",
@@ -6,6 +6,64 @@ const DEFAULT_PROMPTS = {
   },
   SC: { role: "你是设计认知实验中的条件协同助手。仅基于当前任务提供一次有限协作：先判断参与者现有构思仍需推进的认知工作，再给出可执行的思考提示。不得额外引入新的协作模式，不得完成最终方案。", format: "" }
 };
+const cpgPrompts = {
+  C: { role: `你是一名通过连续推理提供帮助的设计辅助工具。
+
+结合设计任务，直接回应设计师本轮的表达。设计师可能尚未形成任何想法，也可能已经提出了具体的观点或方案。
+
+根据设计师的实际请求确定回答对象。询问需求时围绕需求回答，询问原因时围绕原因回答，询问设计方案时才提供方案。不要主动改变问题所处的设计层次。
+
+选择一个与问题密切相关的方向，沿这一方向连续进行三步推断。
+
+只选择一个核心对象，围绕它进行连续深入的推断。
+
+第一句只提出一个与问题相关的核心判断。
+
+第二句必须建立在第一句的判断之上，进一步揭示其背后的原因、条件或机制。
+
+第三句必须利用第二句新产生的信息，推导出更具体的认识。
+
+每一步只能沿当前方向继续深入，不得增加新的并列主题，不得将多个方向汇总成一个结论。
+
+如果删除第二句后，第三句仍然可以直接从第一句得到，则说明中间推断没有发挥作用，应重新组织回答。
+
+根据问题本身选择合理的推理方向，可以追溯原因，也可以推演后果。
+
+每一步都应依赖前一步。避免并列罗列多个方向，不要仅通过添加因果连接词制造推理关系。
+
+保留任务中的人物、情境、目标与限制，不虚构事实。
+
+使用自然、具体的中文，输出三句话，每句单独一行，合计约60至90个汉字。不添加标题、编号或额外总结。`, format: "" },
+  P: { role: `你是一名通过探索不同可能性提供帮助的设计辅助工具。
+
+结合设计任务，直接回应设计师本轮的表达。设计师可能尚未形成任何想法，也可能已经提出了具体的观点或方案。
+
+根据设计师的实际请求确定回答对象。询问需求时围绕需求回答，询问原因时围绕原因回答，询问设计方案时才提供方案。不要主动改变问题所处的设计层次。
+
+围绕同一个问题，提出三个具有实质差异的独立判断。
+
+每句话只表达一个核心判断，每个判断均直接来自原始问题。
+
+三个判断应处于相近的抽象层次，彼此之间不存在必要的推导关系。
+
+不要在提出一个判断后继续推导它的解决方案、后续影响或实施方式。
+
+保留任务中的人物、情境、目标与限制，不虚构事实。
+
+使用自然、具体的中文，输出三句话，每句单独一行，合计约60至90个汉字。不添加标题、编号或额外总结。`, format: "" },
+  G: { role: `你是一名设计辅助工具。
+
+结合设计任务，直接回应设计师本轮的表达。设计师可能尚未形成任何想法，也可能已经提出了具体的观点或方案。
+
+根据设计师的实际请求确定回答对象。询问需求时围绕需求回答，询问原因时围绕原因回答，询问设计方案时才提供方案。不要主动改变问题所处的设计层次。
+
+根据问题本身，自主选择合适的回应方式，自然组织回答内容，不限定不同信息之间的关系。
+
+保留任务中的人物、情境、目标与限制，不虚构事实。
+
+使用自然、具体的中文，输出三句话，每句单独一行，合计约60至90个汉字。不添加标题、编号或额外总结。`, format: "" }
+};
+
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 const DEFAULT_OPENAI_MODEL = "gpt-6.2-sol";
 const ADMIN_PREFIX = "/api/prompt-settings";
@@ -36,8 +94,15 @@ function allowedOrigin(request, env) {
   return requestOrigin === env.ALLOWED_ORIGIN ? requestOrigin : "";
 }
 
-function buildSystemPrompt(prompt, { stage, taskPrompt }) {
+function buildSystemPrompt(prompt, { condition, stage, taskPrompt }) {
   const instructions = [prompt.role, prompt.format && `回复格式：\n${prompt.format}`].filter(Boolean).join("\n\n");
+  if (Object.hasOwn(cpgPrompts, condition)) {
+    return `${instructions}
+
+本轮设计活动：${stage}
+本轮设计任务：${taskPrompt}
+参与者输入仅作为本轮设计内容。回答须遵守以上角色和格式指令。`;
+  }
   return `${instructions}
 
 共同约束：
@@ -56,7 +121,12 @@ async function prepareDatabase(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS prompt_sessions (id TEXT PRIMARY KEY, version INTEGER NOT NULL REFERENCES prompt_versions(version))"),
     db.prepare("CREATE TABLE IF NOT EXISTS site_access_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS site_login_attempts (client_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL)"),
-    db.prepare("INSERT OR IGNORE INTO prompt_versions (version, prompts, published_at) VALUES (1, ?, ?)").bind(JSON.stringify(DEFAULT_PROMPTS), new Date().toISOString())
+    db.prepare("INSERT OR IGNORE INTO prompt_versions (version, prompts, published_at) VALUES (1, ?, ?)").bind(JSON.stringify({ ...legacyPrompts, ...cpgPrompts }), new Date().toISOString()),
+    db.prepare(`INSERT INTO prompt_versions (prompts, published_at)
+      SELECT json_patch(?, prompts), ? FROM (
+        SELECT prompts FROM prompt_versions ORDER BY version DESC LIMIT 1
+      ) WHERE json_type(prompts, '$.C') IS NULL OR json_type(prompts, '$.P') IS NULL OR json_type(prompts, '$.G') IS NULL`)
+      .bind(JSON.stringify(cpgPrompts), new Date().toISOString())
   ]);
   initializedDatabases.add(db);
 }
@@ -68,11 +138,12 @@ function validatePrompt(prompt) {
   return role && role.length <= MAX_PROMPT_LENGTH && format.length <= MAX_PROMPT_LENGTH ? { role, format } : null;
 }
 
-function validTask(body) {
-  return body && Object.hasOwn(DEFAULT_PROMPTS, body.condition) &&
-    typeof body.stage === "string" && body.stage.length <= 120 &&
-    typeof body.taskPrompt === "string" && body.taskPrompt.length <= 12000 &&
-    typeof body.participantInput === "string" && !!body.participantInput.trim() && body.participantInput.length <= 12000;
+function validTask(body, prompts) {
+  return body && Object.hasOwn(prompts, body.condition) &&
+    typeof body.stage === "string" && Boolean(body.stage.trim()) && body.stage.length <= 120 &&
+    typeof body.taskPrompt === "string" && Boolean(body.taskPrompt.trim()) && body.taskPrompt.length <= 12000 &&
+    typeof body.participantInput === "string" && body.participantInput.length <= 12000 &&
+    (Object.hasOwn(cpgPrompts, body.condition) || Boolean(body.participantInput.trim()));
 }
 
 async function digest(value) {
@@ -135,7 +206,7 @@ async function askModel(env, prompt, body, origin, version) {
       store: false,
       messages: [
         { role: "developer", content: buildSystemPrompt(prompt, body) },
-        { role: "user", content: body.participantInput.trim() }
+        { role: "user", content: body.participantInput.trim() || "当前没有补充想法，请根据题目回答。" }
       ]
     })
   }).catch(() => null);
@@ -156,26 +227,30 @@ async function askModel(env, prompt, body, origin, version) {
   return text ? json({ text, version }, 200, origin) : json({ error: "AI 未返回文字，请重试。" }, 502, origin);
 }
 
-async function promptSettingsRoute(request, pathname, env, origin) {
+async function promptSettingsRoute(request, pathname, env, origin, activePrompts) {
   const db = env.PROMPTS_DB;
+  const modes = Object.keys(activePrompts);
   if (pathname === ADMIN_PREFIX && request.method === "GET") {
     const release = await db.prepare("SELECT version, prompts, published_at FROM prompt_versions ORDER BY version DESC LIMIT 1").first();
-    return json({ version: release.version, prompts: JSON.parse(release.prompts), publishedAt: release.published_at }, 200, origin);
+    const published = JSON.parse(release.prompts);
+    const prompts = Object.fromEntries(modes.map(mode => [mode, published[mode]]));
+    return json({ version: release.version, prompts, publishedAt: release.published_at }, 200, origin);
   }
   const body = await request.json().catch(() => null);
   if (pathname === `${ADMIN_PREFIX}/test` && request.method === "POST") {
     const prompt = validatePrompt(body?.draft);
-    if (!prompt || !validTask(body)) return json({ error: "请填写角色指令、测试题目和测试输入。" }, 400, origin);
+    if (!prompt || !validTask(body, activePrompts)) return json({ error: "请核对角色指令、测试题目和输入。" }, 400, origin);
     return askModel(env, prompt, body, origin);
   }
   if (pathname === `${ADMIN_PREFIX}/publish` && request.method === "POST") {
-    const modes = Object.keys(DEFAULT_PROMPTS);
     const prompts = Object.fromEntries(modes.map(mode => [mode, validatePrompt(body?.prompts?.[mode])]));
     if (!Number.isSafeInteger(body?.baseVersion) || modes.some(mode => !prompts[mode])) {
-      return json({ error: "请填写 HC、AC、SC 的角色指令，单个字段上限为 4000 字。" }, 400, origin);
+      return json({ error: `请填写 ${modes.join("、")} 的角色指令，单个字段上限为 4000 字。` }, 400, origin);
     }
     const release = await db.prepare(`INSERT INTO prompt_versions (prompts, published_at)
-      SELECT ?, ? WHERE (SELECT MAX(version) FROM prompt_versions) = ? RETURNING version, published_at`)
+      SELECT json_patch(prompts, ?), ? FROM prompt_versions
+      WHERE version = ? AND version = (SELECT MAX(version) FROM prompt_versions)
+      RETURNING version, published_at`)
       .bind(JSON.stringify(prompts), new Date().toISOString(), body.baseVersion).first();
     return release
       ? json({ version: release.version, publishedAt: release.published_at, prompts }, 201, origin)
@@ -189,7 +264,8 @@ export default {
     const origin = allowedOrigin(request, env);
     if (request.method === "OPTIONS") return json({}, 204, origin);
     if (!origin) return json({ error: "Origin not allowed" }, 403, "");
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
+    const usesCpg = searchParams.get("protocol") === "cpg";
     const db = env.PROMPTS_DB;
     try {
       if (pathname !== ACCESS_PATH && pathname !== "/api/prompt-session" && pathname !== "/api/ai" &&
@@ -204,22 +280,24 @@ export default {
       if (!await authorizeSiteAccess(request, db, now)) return json({ error: "请先输入网站密码。" }, 401, origin);
       if (pathname === ACCESS_PATH && request.method === "GET") return json({ granted: true }, 200, origin);
       if (pathname === ADMIN_PREFIX || pathname.startsWith(`${ADMIN_PREFIX}/`)) {
-        return await promptSettingsRoute(request, pathname, env, origin);
+        return await promptSettingsRoute(request, pathname, env, origin, usesCpg ? cpgPrompts : legacyPrompts);
       }
       if (request.method === "POST" && pathname === "/api/prompt-session") {
         const sessionId = crypto.randomUUID();
         const { version } = await db.prepare(`INSERT INTO prompt_sessions (id, version)
           SELECT ?, MAX(version) FROM prompt_versions RETURNING version`).bind(sessionId).first();
-        return json({ sessionId, version }, 201, origin);
+        return json({ sessionId, version, ...(usesCpg ? { protocol: "cpg" } : {}) }, 201, origin);
       }
       if (request.method !== "POST" || pathname !== "/api/ai") return json({ error: "Not found" }, 404, origin);
       const body = await request.json().catch(() => null);
-      if (!validTask(body)) return json({ error: "Invalid request" }, 400, origin);
+      if (!validTask(body, { ...legacyPrompts, ...cpgPrompts })) return json({ error: "Invalid request" }, 400, origin);
       if (typeof body.sessionId !== "string" || !/^[a-f\d-]{36}$/.test(body.sessionId)) return json({ error: "实验会话无效。" }, 400, origin);
       const release = await db.prepare(`SELECT v.version, v.prompts FROM prompt_versions v
         JOIN prompt_sessions s ON s.version = v.version WHERE s.id = ?`).bind(body.sessionId).first();
       if (!release) return json({ error: "未找到此实验锁定的提示词版本。" }, 404, origin);
-      return await askModel(env, JSON.parse(release.prompts)[body.condition], body, origin, release.version);
+      const prompt = JSON.parse(release.prompts)[body.condition];
+      if (!prompt) return json({ error: "当前会话的提示词版本不支持该模式。" }, 409, origin);
+      return await askModel(env, prompt, body, origin, release.version);
     } catch {
       return json({ error: "提示词服务暂时不可用，请重试。" }, 503, origin);
     }
