@@ -168,3 +168,46 @@ test("C/P/G get independent versioned prompts while existing releases and sessio
   const currentLegacy = await (await call("prompt-settings", "GET", undefined, token)).json();
   assert.deepEqual(currentLegacy.prompts, legacy);
 });
+
+test("editing task copy creates a new version while existing experiment snapshots stay fixed", async () => {
+  const origin = "https://fieldwork.test";
+  const password = "local-site-password";
+  const env = { ALLOWED_ORIGIN: origin, SITE_PASSWORD: password, PROMPTS_DB: testDatabase() };
+  const call = (path, method, body, token) => worker.fetch(new Request(`https://worker.test/api/${path}`, {
+    method, headers: { Origin: origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  }), env);
+
+  assert.equal((await call("task-content", "GET")).status, 401);
+  assert.equal((await call("task-content/publish", "POST", {})).status, 401);
+  const { token } = await (await call("site-access", "POST", { password })).json();
+  const first = await (await call("task-content", "GET", undefined, token)).json();
+  assert.equal(first.version, 1);
+  const path = "prompt-session?protocol=cpg&content=1";
+  const originalSession = await (await call(path, "POST", undefined, token)).json();
+  assert.deepEqual(originalSession.taskContent, first);
+
+  const edited = structuredClone(first.content);
+  edited.stages[0] = "更新的阶段名";
+  edited.instructions.aiInstruction = "使用本题提示继续思考";
+  edited.questions.T01.prompts[0] = "更新的题干";
+  edited.questions.T09.caseText = "第一段\n第二段";
+  const invalid = structuredClone(edited);
+  invalid.questions.T01.prompts[0] = "";
+  assert.equal((await call("task-content/publish", "POST", { baseVersion: 1, content: invalid }, token)).status, 400);
+  assert.equal((await call("task-content", "GET", undefined, token)).status, 200);
+
+  const response = await call("task-content/publish", "POST", { baseVersion: 1, content: edited }, token);
+  assert.equal(response.status, 201);
+  const published = await response.json();
+  assert.equal(published.version, 2);
+  assert.deepEqual(published.content, edited);
+  assert.equal((await call("task-content/publish", "POST", { baseVersion: 1, content: first.content }, token)).status, 409);
+
+  const newSession = await (await call(path, "POST", undefined, token)).json();
+  assert.deepEqual(newSession.taskContent, published);
+  assert.deepEqual(originalSession.taskContent, first);
+  assert.equal(newSession.version, originalSession.version);
+  const legacy = await (await call("prompt-session?protocol=cpg", "POST", undefined, token)).json();
+  assert.equal(legacy.taskContent, undefined);
+});

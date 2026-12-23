@@ -1,0 +1,176 @@
+"use strict";
+
+(() => {
+  const open = $("#taskContentButton");
+  const dialog = $("#taskContentDialog");
+  const close = $("#closeTaskContent");
+  const editor = $("#taskContentEditor");
+  const status = $("#taskContentStatus");
+  const tabs = $("#contentTabs");
+  const sets = $("#contentSet");
+  const stageSelect = $("#contentStage");
+  const prompt = $("#contentPrompt");
+  const caseText = $("#contentCase");
+  const caseField = $("#contentCaseField");
+  const stageNames = $("#contentStageNames");
+  const instructionNames = {
+    initialTitle: "初步想法页标题",
+    humanTitle: "H 试次继续思考提示",
+    aiTitle: "AI 回复页标题",
+    aiInstruction: "A 试次继续思考提示",
+    finalTitle: "最终想法页标题",
+    recallTitle: "口述回顾页提示",
+    sendAi: "生成 AI 回复按钮",
+    retryAi: "重试 AI 回复按钮",
+    waitingAi: "等待 AI 回复时的提示",
+    initialRequired: "初步想法留空时的提示",
+    finalRequired: "最终想法留空时的提示"
+  };
+
+  let release;
+  let content;
+  let controller;
+  for (const { id, mode } of questionSets) {
+    sets.add(new Option(`${id} · ${mode ? modeLabel(mode) : "备选题"}`, id));
+  }
+
+  function selectPage(page) {
+    $("#contentQuestions").classList.toggle("is-hidden", page !== "questions");
+    $("#contentCopy").classList.toggle("is-hidden", page !== "copy");
+    for (const button of tabs.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.contentPage === page));
+    }
+  }
+
+  function showQuestion() {
+    const set = content.questions[sets.value];
+    prompt.value = set.prompts[stageSelect.selectedIndex];
+    caseText.value = set.caseText;
+    caseField.classList.toggle("is-hidden", stageSelect.value !== "analogy");
+  }
+
+  function fillFields() {
+    const selectedStage = stageSelect.value;
+    stageSelect.replaceChildren(...stages.map(({ key }, index) => new Option(content.stages[index], key)));
+    if (selectedStage) stageSelect.value = selectedStage;
+    for (const [index, field] of [...stageNames.querySelectorAll("input")].entries()) {
+      field.value = content.stages[index];
+    }
+    for (const field of $("#contentInstructions").querySelectorAll("textarea")) {
+      field.value = content.instructions[field.name];
+    }
+    $("#taskContentVersion").textContent = `已发布 v${release.version}`;
+    showQuestion();
+  }
+
+  function field(labelText, input) {
+    const label = document.createElement("label");
+    label.append(labelText, input);
+    return label;
+  }
+
+  for (const [index, stage] of stages.entries()) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 48;
+    input.addEventListener("input", () => {
+      content.stages[index] = input.value;
+      stageSelect.options[index].text = input.value;
+    });
+    stageNames.append(field(stage.name, input));
+  }
+  for (const [key, label] of Object.entries(instructionNames)) {
+    const input = document.createElement("textarea");
+    input.name = key;
+    input.rows = 2;
+    input.maxLength = 400;
+    input.addEventListener("input", () => { content.instructions[key] = input.value; });
+    $("#contentInstructions").append(field(label, input));
+  }
+
+  function draftKey(version) {
+    return `fieldwork:task-content-draft:${location.pathname}:v${version}`;
+  }
+
+  function readDraft() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(draftKey(release.version)));
+      if (stored?.questions && stored.instructions && Array.isArray(stored.stages)) return stored;
+    } catch { /* Local storage may be disabled. */ }
+    return structuredClone(release.content);
+  }
+
+  open.addEventListener("click", async () => {
+    if (state.participantId || dialog.open) return;
+    controller?.abort();
+    const session = controller = new AbortController();
+    editor.classList.add("is-hidden");
+    editor.disabled = close.disabled = false;
+    status.textContent = "正在加载已发布的文案…";
+    dialog.showModal();
+    try {
+      const published = await requestExperimentApi("task-content", { signal: session.signal });
+      if (session.signal.aborted) return;
+      release = published;
+      content = readDraft();
+      selectPage("questions");
+      fillFields();
+      editor.classList.remove("is-hidden");
+      status.textContent = "";
+      sets.focus();
+    } catch (error) {
+      if (!session.signal.aborted) status.textContent = error.message;
+    }
+  });
+
+  close.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => { if (editor.disabled) event.preventDefault(); });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    controller?.abort();
+    editor.classList.add("is-hidden");
+    editor.disabled = close.disabled = false;
+    status.textContent = "";
+    release = content = controller = null;
+  });
+  tabs.addEventListener("click", event => {
+    const button = event.target.closest("[data-content-page]");
+    if (button) selectPage(button.dataset.contentPage);
+  });
+  sets.addEventListener("change", showQuestion);
+  stageSelect.addEventListener("change", showQuestion);
+  prompt.addEventListener("input", () => { content.questions[sets.value].prompts[stageSelect.selectedIndex] = prompt.value; });
+  caseText.addEventListener("input", () => { content.questions[sets.value].caseText = caseText.value; });
+
+  $("#contentSaveDraft").addEventListener("click", () => {
+    try {
+      localStorage.setItem(draftKey(release.version), JSON.stringify(content));
+      status.textContent = "草稿已保存到当前浏览器。";
+    } catch {
+      status.textContent = "浏览器暂时无法保存草稿。";
+    }
+  });
+
+  $("#contentPublish").addEventListener("click", async () => {
+    if (editor.disabled || !release) return;
+    const session = controller;
+    editor.disabled = close.disabled = true;
+    status.textContent = "正在发布…";
+    try {
+      const published = await requestExperimentApi("task-content/publish", {
+        signal: session.signal, method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseVersion: release.version, content })
+      });
+      if (session.signal.aborted) return;
+      try { localStorage.removeItem(draftKey(release.version)); } catch { /* Publishing does not depend on storage. */ }
+      release = published;
+      content = structuredClone(release.content);
+      fillFields();
+      status.textContent = `已发布 v${release.version}，新实验将使用此版本。`;
+    } catch (error) {
+      if (!session.signal.aborted) status.textContent = error.message;
+    } finally {
+      if (controller === session) editor.disabled = close.disabled = false;
+    }
+  });
+})();

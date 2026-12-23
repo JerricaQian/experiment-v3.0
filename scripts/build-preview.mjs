@@ -8,6 +8,7 @@ const files = [
   "experiment-plan.js",
   "config.js",
   "prompt-settings.js",
+  "task-content-editor.js",
   "site-access.js",
   "styles.css",
   "voice.js"

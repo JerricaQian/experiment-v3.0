@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=cpg-6" />
+    <link rel="stylesheet" href="styles.css?v=task-content-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -48,6 +48,7 @@
             <p>欢迎参加本次设计认知实验。实验将记录你在不同任务中的思考过程，并探索人机协作如何影响设计构想。</p>
             <p>请在实验员完成设备调试后开始。使用箭头切换步骤，按铃记录时间点。</p>
             <p>任务区内的输入框和操作按钮可直接用鼠标。主试可按 F2 切换任务区其余位置的鼠标指针。</p>
+            <button class="button button-secondary" id="taskContentButton" type="button" aria-haspopup="dialog">题目与引导语</button>
           </div>
           <form class="participant-form" id="participantForm" novalidate>
             <label for="participantId">实验编号 <span aria-hidden="true">*</span></label>
@@ -95,24 +96,27 @@
                     <h2 id="stageTitle"></h2>
                   </div>
                   <div class="question-view" id="questionView">
-                    <div class="prompt-box" id="promptBox"><p id="taskPrompt"></p></div>
+                    <div class="prompt-box" id="promptBox">
+                      <p id="taskPrompt"></p>
+                      <div class="task-case is-hidden" id="taskCase"></div>
+                    </div>
                   </div>
                   <div class="answer-field is-hidden" id="initialField">
-                    <h2 id="initialTitle">填写初步想法</h2>
+                    <h2 id="initialTitle"></h2>
                     <label class="sr-only" for="initialInput">初步想法</label>
                     <textarea id="initialInput" rows="3"></textarea>
                   </div>
                   <div class="answer-field is-hidden" id="humanThinking">
                     <p class="initial-thought" id="initialThought"></p>
-                    <h2 class="thinking-instruction" id="humanTitle">请根据初步想法继续思考</h2>
+                    <h2 class="thinking-instruction" id="humanTitle"></h2>
                   </div>
                   <div class="answer-field is-hidden" id="finalField">
-                    <h2 id="finalTitle">填写最终想法</h2>
+                    <h2 id="finalTitle"></h2>
                     <label class="sr-only" for="finalIdea">最终想法</label>
                     <textarea id="finalIdea" rows="4"></textarea>
                   </div>
                   <div class="answer-field oral-recall is-hidden" id="oralRecall">
-                    <h2 id="recallTitle">请口述刚刚的想法生成的过程</h2>
+                    <h2 id="recallTitle"></h2>
                     <label class="sr-only" for="taskReview">回顾记录</label>
                     <textarea id="taskReview" rows="4"></textarea>
                   </div>
@@ -120,9 +124,9 @@
               </div>
               <section class="ai-card is-hidden" id="aiCard" aria-labelledby="aiTitle">
                 <div class="ai-copy">
-                  <h2 id="aiTitle">AI 回答</h2>
+                  <h2 id="aiTitle"></h2>
                   <div class="ai-answer" id="aiAnswer" role="status"></div>
-                  <p class="thinking-instruction is-hidden" id="aiInstruction">请结合 AI 的想法继续思考</p>
+                  <p class="thinking-instruction is-hidden" id="aiInstruction"></p>
                   <div class="chat-actions">
                     <button class="button button-secondary input-action" id="sendAi" type="button">生成 AI 回答</button>
                     <p class="ai-footnote" id="aiFootnote" role="status"></p>
@@ -192,6 +196,45 @@
       <p class="prompt-settings-status" id="promptSettingsStatus" role="status"></p>
     </dialog>
 
+    <dialog class="prompt-settings" id="taskContentDialog" aria-labelledby="taskContentTitle">
+      <div class="dialog-header">
+        <h2 id="taskContentTitle">题目与引导语</h2>
+        <button class="icon-button" id="closeTaskContent" type="button" aria-label="关闭题目与引导语">×</button>
+      </div>
+      <fieldset class="prompt-editor is-hidden" id="taskContentEditor">
+        <legend class="sr-only">编辑实验文案</legend>
+        <div class="prompt-editor-bar">
+          <div class="prompt-mode-tabs" id="contentTabs" role="group" aria-label="编辑内容">
+            <button class="button button-secondary" data-content-page="questions" type="button" aria-pressed="true">题目与案例</button>
+            <button class="button button-secondary" data-content-page="copy" type="button" aria-pressed="false">阶段名与引导语</button>
+          </div>
+          <span class="muted" id="taskContentVersion"></span>
+        </div>
+        <div id="contentQuestions">
+          <div class="content-selects">
+            <label for="contentSet">题组<select id="contentSet"></select></label>
+            <label for="contentStage">阶段<select id="contentStage"></select></label>
+          </div>
+          <label for="contentPrompt">题干</label>
+          <textarea id="contentPrompt" rows="4" maxlength="2000"></textarea>
+          <div class="is-hidden" id="contentCaseField">
+            <label for="contentCase">案例</label>
+            <textarea id="contentCase" rows="9" maxlength="9000"></textarea>
+          </div>
+        </div>
+        <div class="is-hidden" id="contentCopy">
+          <div class="content-name-fields" id="contentStageNames"></div>
+          <div id="contentInstructions"></div>
+        </div>
+        <div class="prompt-editor-actions">
+          <button class="button button-secondary" id="contentSaveDraft" type="button">保存本机草稿</button>
+          <button class="button button-primary" id="contentPublish" type="button">发布版本</button>
+        </div>
+        <p class="field-hint">发布后，新开始的实验将使用此版本。</p>
+      </fieldset>
+      <p class="prompt-settings-status" id="taskContentStatus" role="status"></p>
+    </dialog>
+
     <dialog id="helpDialog" aria-labelledby="helpTitle">
       <div class="dialog-header"><h2 id="helpTitle">实验须知</h2><button class="icon-button" id="closeHelp" type="button" aria-label="关闭说明">×</button></div>
       <ol class="dialog-list">
@@ -204,11 +247,12 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="config.js?v=github-pages-1"></script>
-    <script src="questions.js?v=cpg-3"></script>
-    <script src="experiment-plan.js?v=cpg-5"></script>
+    <script src="questions.js?v=task-content-1"></script>
+    <script src="experiment-plan.js?v=task-content-1"></script>
     <script src="site-access.js?v=site-access-1"></script>
-    <script src="app.js?v=cpg-5"></script>
-    <script src="prompt-settings.js?v=cpg-3"></script>
+    <script src="app.js?v=task-content-1"></script>
+    <script src="prompt-settings.js?v=task-content-1"></script>
+    <script src="task-content-editor.js?v=task-content-1"></script>
     <script src="voice.js?v=cpg-5"></script>
   </body>
 </html>

@@ -19,9 +19,9 @@ const $ = selector => document.querySelector(selector);
 const els = {
   intro: $("#introSection"), workspace: $("#workspace"), form: $("#participantForm"),
   participant: $("#participantId"), participantError: $("#participantError"), headerParticipant: $("#headerParticipant"),
-  start: $("#startExperimentButton"), promptSettings: $("#promptSettingsButton"), condition: $("#conditionLabel"),
+  start: $("#startExperimentButton"), promptSettings: $("#promptSettingsButton"), taskContentButton: $("#taskContentButton"), condition: $("#conditionLabel"),
   workspaceTitle: $("#workspaceTitle"), taskPrompt: $("#taskPrompt"),
-  promptBox: $("#promptBox"),
+  promptBox: $("#promptBox"), taskCase: $("#taskCase"),
   stageView: $("#stageView"), stageTitle: $("#stageTitle"), questionView: $("#questionView"),
   oralRecall: $("#oralRecall"), taskReview: $("#taskReview"),
   initialField: $("#initialField"),
@@ -49,7 +49,8 @@ function createAttempt(round, questionSet) {
 function currentRound() { return state.rounds[state.roundIndex]; }
 function currentAttempt() { return currentRound().attempts.at(-1); }
 function currentTrial() { return currentAttempt().trials[state.stageIndex]; }
-function currentQuestion() { return questionAt(currentAttempt().questionSet, state.stageIndex); }
+function currentText() { return state.promptSession.taskContent.content; }
+function currentQuestion() { return questionAt(currentAttempt().questionSet, state.stageIndex, currentText()); }
 function modeLabel(mode) { return modes.find(item => item.id === mode).label; }
 function currentPath() { return trialPath(currentRound().mode, currentTrial().source); }
 function isTimedPhase(phase) {
@@ -79,15 +80,23 @@ function logAnchor(type) {
   $("#headerExport").disabled = false;
 }
 
+function escapeHtml(value) {
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return value.replace(/[&<>"']/g, character => entities[character]);
+}
+
 function renderSteps() {
   const progress = modes.map(mode => {
     const rounds = state.rounds.map((round, index) => ({ ...round, index })).filter(round => round.mode === mode.id);
     const completed = rounds.reduce((sum, round) => sum + round.attempts.at(-1).trials.filter(trial => trial.finished).length, 0);
     return { ...mode, rounds, completed };
   });
-  const headers = stages.map(stage =>
-    `<th scope="col"><span class="stage-full">${stage.name}</span><span class="stage-short" aria-hidden="true">${stage.shortName}</span></th>`
-  ).join("");
+  const stageNames = currentText().stages;
+  const headers = stages.map((stage, index) => {
+    const name = stageNames[index];
+    const shortName = name === stage.name ? stage.shortName : Array.from(name).slice(0, 2).join("");
+    return `<th scope="col"><span class="stage-full">${escapeHtml(name)}</span><span class="stage-short" aria-hidden="true">${escapeHtml(shortName)}</span></th>`;
+  }).join("");
   const groups = progress.map(({ id, label, taskCount, rounds, completed }) => {
     const rows = rounds.map(({ index, attempts }, rowIndex) => {
       const active = index === state.roundIndex;
@@ -98,7 +107,7 @@ function renderSteps() {
         const current = active && stageIndex === state.stageIndex;
         const source = id === "no-ai" ? "solo" : trial.source.toLowerCase();
         const sourceLabel = { solo: "独立思考", h: "H 本人回答", a: "A AI 回答" }[source];
-        const labelText = `${stages[stageIndex].name}，${sourceLabel}，${trial.finished ? "已完成" : current ? "当前任务" : "待进行"}`;
+        const labelText = escapeHtml(`${stageNames[stageIndex]}，${sourceLabel}，${trial.finished ? "已完成" : current ? "当前任务" : "待进行"}`);
         const letter = source === "solo" ? "·" : trial.source;
         return `<td${current ? ' aria-current="step"' : ""} aria-label="${labelText}" title="${labelText}">
           <span class="plan-pill source-${source}${current ? " is-current" : ""}${trial.finished ? " is-done" : ""}" aria-hidden="true">${letter}${trial.finished ? "<small>✓</small>" : ""}</span>
@@ -148,7 +157,8 @@ function updateTaskActions() {
   els.sendAi.disabled = trial.pending || answered;
   els.sendAi.classList.toggle("is-hidden", answered);
   els.aiInstruction.classList.toggle("is-hidden", !answered);
-  els.sendAi.textContent = trial.pending ? "AI 正在回答…" : trial.aiError ? "重试 AI 回答" : "生成 AI 回答";
+  const copy = currentText().instructions;
+  els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.aiError ? copy.retryAi : copy.sendAi;
   els.aiFootnote.textContent = trial.aiError;
 }
 
@@ -169,7 +179,9 @@ function renderTask() {
   els.condition.textContent = `第 ${state.roundIndex + 1} / ${state.rounds.length} 轮 · 本模式第 ${modeTask} / ${total} 项`;
   els.stageTitle.textContent = question.name;
   els.taskPrompt.textContent = question.prompt;
-  els.promptBox.classList.toggle("case-prompt", question.key === "analogy");
+  els.taskCase.textContent = question.caseText;
+  els.taskCase.classList.toggle("is-hidden", !question.caseText);
+  els.promptBox.classList.toggle("case-prompt", Boolean(question.caseText));
   const titles = { stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
     initial: "initialTitle", "human-thinking": "humanTitle", "ai-response": "aiTitle",
     "final-idea": "finalTitle", recall: "recallTitle" };
@@ -228,12 +240,12 @@ function advanceTask() {
 
   const phase = state.phase;
   if (phase === "initial" && !trial.initial.trim()) {
-    toast("请先填写初步想法。");
+    toast(currentText().instructions.initialRequired);
     els.initialInput.focus();
     return;
   }
   if (phase === "final-idea" && !trial.finalIdea.trim()) {
-    toast("请先填写最终想法。");
+    toast(currentText().instructions.finalRequired);
     els.finalIdea.focus();
     return;
   }
@@ -281,7 +293,7 @@ function aiInput() {
   const prior = currentAttempt().trials.slice(0, state.stageIndex)
     .flatMap((item, index) => {
       const answer = (item.source === "A" ? item.aiReply : item.finalIdea).trim();
-      return answer ? [`${stages[index].name}（${item.source}）：${answer}`] : [];
+      return answer ? [`${currentText().stages[index]}（${item.source}）：${answer}`] : [];
     }).join("\n");
   const initial = `本题初步想法：\n${currentTrial().initial.trim()}`;
   const context = prior ? `\n\n此前活动的回答（供参考）：\n${prior}` : "";
@@ -305,7 +317,7 @@ async function sendAiMessage() {
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify({
         condition: currentRound().mode, stage: question.name, stageIndex: state.stageIndex + 1,
-        taskPrompt: question.prompt,
+        taskPrompt: fullQuestionText(question),
         participantInput: aiInput(), sessionId: state.promptSession.sessionId
       })
     });
@@ -352,26 +364,29 @@ async function startExperiment(event) {
     return;
   }
   if (els.start.disabled) return;
-  els.start.disabled = els.participant.disabled = els.promptSettings.disabled = true;
+  els.start.disabled = els.participant.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = true;
   els.start.textContent = "正在锁定版本…";
   els.participantError.textContent = "";
   const requestedFullscreen = document.fullscreenEnabled && !document.fullscreenElement;
   if (requestedFullscreen) toggleFullscreen();
   try {
-    const session = await requestExperimentApi("prompt-session?protocol=cpg", {
+    const session = await requestExperimentApi("prompt-session?protocol=cpg&content=1", {
       method: "POST", signal: AbortSignal.timeout(12000)
     });
     if (typeof session.sessionId !== "string" || !Number.isSafeInteger(session.version) || session.version < 1) {
       throw new Error("服务未返回有效版本。");
     }
     if (session.protocol !== "cpg") throw new Error("C／P／G 实验服务正在更新，请稍后重试。");
+    if (!Number.isSafeInteger(session.taskContent?.version) || !session.taskContent.content) {
+      throw new Error("题目与引导语服务正在更新，请稍后重试。");
+    }
     state.promptSession = session;
   } catch (error) {
-    els.participantError.textContent = `无法锁定本场提示词版本。 ${error.message}`;
+    els.participantError.textContent = `无法锁定本场实验版本。 ${error.message}`;
     if (requestedFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     return;
   } finally {
-    els.start.disabled = els.participant.disabled = els.promptSettings.disabled = false;
+    els.start.disabled = els.participant.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = false;
     els.start.textContent = "进入实验";
   }
 
@@ -386,6 +401,9 @@ async function startExperiment(event) {
   setPointerHidden(true);
   els.fullscreen.classList.remove("is-hidden");
   els.promptSettings.classList.add("is-hidden");
+  for (const id of ["initialTitle", "humanTitle", "aiTitle", "aiInstruction", "finalTitle", "recallTitle"]) {
+    document.getElementById(id).textContent = currentText().instructions[id];
+  }
   enterPhase(currentPath()[0]);
 }
 
@@ -411,11 +429,12 @@ function exportData() {
   const lines = [
     "设计认知实验记录", `被试编号：${state.participantId}`,
     `本场提示词版本（C / P / G）：v${state.promptSession.version}`,
+    `本场题目与引导语版本：v${state.promptSession.taskContent.version}`,
     `导出时间：${beijingTimestamp()}`, "时间使用 ISO 8601 北京时间（UTC+8）",
     "回答来源：独立思考 = 口述回顾，H = 本人进一步思考，A = AI 回答", "", "【分配表】"
   ];
   state.rounds.forEach((round, index) => {
-    lines.push(`第 ${index + 1} 轮 · ${modeLabel(round.mode)} · ${round.questionSet.id} · ${stages.map((stage, i) => `${stage.name} ${round.mode === "no-ai" ? "独立思考" : round.sources[i]}`).join(" / ")}`);
+    lines.push(`第 ${index + 1} 轮 · ${modeLabel(round.mode)} · ${round.questionSet.id} · ${currentText().stages.map((name, i) => `${name} ${round.mode === "no-ai" ? "独立思考" : round.sources[i]}`).join(" / ")}`);
   });
   state.rounds.forEach((round, roundIndex) => {
     round.attempts.forEach(({ questionSet, trials }, attemptIndex) => {
@@ -423,13 +442,14 @@ function exportData() {
         const anchors = state.anchors.filter(anchor => anchor.roundIndex === roundIndex &&
           anchor.attemptIndex === attemptIndex && anchor.stageIndex === stageIndex);
         if (!anchors.length) return;
-        const question = questionAt(questionSet, stageIndex);
+        const question = questionAt(questionSet, stageIndex, currentText());
         const status = attemptIndex < round.attempts.length - 1 ? "换题前记录" : trial.finished ? "已完成" : "未完成";
         const independent = round.mode === "no-ai";
         const sourceLabel = independent ? "独立思考" : trial.source;
         lines.push("", "========================================",
           `第 ${roundIndex + 1} 轮 · ${modeLabel(round.mode)} · 题组 ${questionSet.id} · 尝试 ${attemptIndex + 1}（${status}）`,
           `${stageIndex + 1} · ${question.name} · 回答来源 ${sourceLabel}`, `题干：${question.prompt}`);
+        if (question.caseText) lines.push(`案例：\n${question.caseText}`);
         lines.push("", "【时间锚点】");
         anchors.forEach(anchor => lines.push(`${anchor.timestamp}  ${anchor.type} · ${anchor.phase}`));
         if (!independent) {

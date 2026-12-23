@@ -1,3 +1,5 @@
+import defaultTaskContent from "../../task-content.json" with { type: "json" };
+
 const legacyPrompts = {
   HC: { role: "你是设计认知实验中的人组织协同助手。请按照参与者指定的当前认知任务提供具体分析、信息、关系或判断依据。不得主动改变下一步认知任务，不得代替参与者完成整个设计活动。输出应帮助参与者继续思考和整合。", format: "" },
   AC: {
@@ -68,6 +70,7 @@ const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 const DEFAULT_OPENAI_MODEL = "gpt-6.2-sol";
 const ADMIN_PREFIX = "/api/prompt-settings";
 const ACCESS_PATH = "/api/site-access";
+const TASK_CONTENT_PATH = "/api/task-content";
 const ACCESS_LIFETIME = 24 * 60 * 60;
 const LOGIN_WINDOW = 15 * 60;
 const LOGIN_LIMIT = 8;
@@ -118,6 +121,9 @@ async function prepareDatabase(db) {
   if (initializedDatabases.has(db)) return;
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS prompt_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, prompts TEXT NOT NULL, published_at TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS task_content_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, published_at TEXT NOT NULL)"),
+    db.prepare("INSERT OR IGNORE INTO task_content_versions (version, content, published_at) VALUES (1, ?, ?)")
+      .bind(JSON.stringify(defaultTaskContent), new Date().toISOString()),
     db.prepare("CREATE TABLE IF NOT EXISTS prompt_sessions (id TEXT PRIMARY KEY, version INTEGER NOT NULL REFERENCES prompt_versions(version))"),
     db.prepare("CREATE TABLE IF NOT EXISTS site_access_sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS site_login_attempts (client_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL)"),
@@ -259,6 +265,66 @@ async function promptSettingsRoute(request, pathname, env, origin, activePrompts
   return json({ error: "Not found" }, 404, origin);
 }
 
+function validText(value, maxLength) {
+  return typeof value === "string" && value.length <= maxLength && Boolean(value.trim());
+}
+
+function validateTaskContent(content) {
+  const stageCount = defaultTaskContent.stages.length;
+  const stages = content?.stages;
+  if (!Array.isArray(stages) || stages.length !== stageCount || !stages.every(name => validText(name, 48))) {
+    return { error: "请填写所有阶段名称，每个名称最多 48 字。" };
+  }
+  const instructionKeys = Object.keys(defaultTaskContent.instructions);
+  const instructions = Object.fromEntries(instructionKeys.map(key => [key, content.instructions?.[key]]));
+  if (!Object.values(instructions).every(value => validText(value, 400))) {
+    return { error: "请填写所有引导文字，每项最多 400 字。" };
+  }
+  const questions = {};
+  for (const id of Object.keys(defaultTaskContent.questions)) {
+    const set = content.questions?.[id];
+    if (!Array.isArray(set?.prompts) || set.prompts.length !== stageCount || !set.prompts.every(prompt => validText(prompt, 2000))) {
+      return { error: `请核对 ${id} 的七项题目，每题最多 2000 字。` };
+    }
+    if (!validText(set.caseText, 9000)) {
+      return { error: `请填写 ${id} 的类比推理案例，最多 9000 字。` };
+    }
+    questions[id] = { prompts: set.prompts, caseText: set.caseText };
+  }
+  return { content: { stages, instructions, questions } };
+}
+
+function taskContentRelease(row) {
+  return { version: row.version, content: JSON.parse(row.content), publishedAt: row.published_at };
+}
+
+async function latestTaskContent(db) {
+  const row = await db.prepare("SELECT version, content, published_at FROM task_content_versions ORDER BY version DESC LIMIT 1").first();
+  return taskContentRelease(row);
+}
+
+async function taskContentRoute(request, pathname, db, origin) {
+  if (pathname === TASK_CONTENT_PATH && request.method === "GET") {
+    return json(await latestTaskContent(db), 200, origin);
+  }
+  if (pathname === `${TASK_CONTENT_PATH}/publish` && request.method === "POST") {
+    const body = await request.json().catch(() => null);
+    if (!Number.isSafeInteger(body?.baseVersion) || body.baseVersion < 1) {
+      return json({ error: "文案版本无效，请重新打开编辑器。" }, 400, origin);
+    }
+    const validated = validateTaskContent(body.content);
+    if (validated.error) return json({ error: validated.error }, 400, origin);
+    const row = await db.prepare(`INSERT INTO task_content_versions (content, published_at)
+      SELECT ?, ? WHERE (SELECT MAX(version) FROM task_content_versions) = ?
+      RETURNING version, content, published_at`)
+      .bind(JSON.stringify(validated.content), new Date().toISOString(), body.baseVersion).first();
+    return row
+      ? json(taskContentRelease(row), 201, origin)
+      : json({ error: "已有新版文案发布。请保存当前草稿，并与新版核对后再发布。" }, 409, origin);
+  }
+  return json({ error: "Not found" }, 404, origin);
+}
+
 export default {
   async fetch(request, env) {
     const origin = allowedOrigin(request, env);
@@ -269,7 +335,8 @@ export default {
     const db = env.PROMPTS_DB;
     try {
       if (pathname !== ACCESS_PATH && pathname !== "/api/prompt-session" && pathname !== "/api/ai" &&
-          pathname !== ADMIN_PREFIX && !pathname.startsWith(`${ADMIN_PREFIX}/`)) {
+          pathname !== ADMIN_PREFIX && !pathname.startsWith(`${ADMIN_PREFIX}/`) &&
+          pathname !== TASK_CONTENT_PATH && pathname !== `${TASK_CONTENT_PATH}/publish`) {
         return json({ error: "Not found" }, 404, origin);
       }
       if (!env.SITE_PASSWORD) return json({ error: "网站入口密码尚未配置。" }, 503, origin);
@@ -282,11 +349,16 @@ export default {
       if (pathname === ADMIN_PREFIX || pathname.startsWith(`${ADMIN_PREFIX}/`)) {
         return await promptSettingsRoute(request, pathname, env, origin, usesCpg ? cpgPrompts : legacyPrompts);
       }
+      if (pathname === TASK_CONTENT_PATH || pathname === `${TASK_CONTENT_PATH}/publish`) {
+        return await taskContentRoute(request, pathname, db, origin);
+      }
       if (request.method === "POST" && pathname === "/api/prompt-session") {
+        const taskContent = searchParams.get("content") === "1" ? await latestTaskContent(db) : null;
         const sessionId = crypto.randomUUID();
         const { version } = await db.prepare(`INSERT INTO prompt_sessions (id, version)
           SELECT ?, MAX(version) FROM prompt_versions RETURNING version`).bind(sessionId).first();
-        return json({ sessionId, version, ...(usesCpg ? { protocol: "cpg" } : {}) }, 201, origin);
+        return json({ sessionId, version, ...(usesCpg ? { protocol: "cpg" } : {}),
+          ...(taskContent ? { taskContent } : {}) }, 201, origin);
       }
       if (request.method !== "POST" || pathname !== "/api/ai") return json({ error: "Not found" }, 404, origin);
       const body = await request.json().catch(() => null);

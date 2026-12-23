@@ -50,12 +50,19 @@ function oppositeSource(source) {
   return source === "H" ? "A" : "H";
 }
 
-function questionAt(questionSet, stageIndex) {
+function questionAt(questionSet, stageIndex, content) {
   const stage = stages[stageIndex];
+  const set = content.questions[questionSet.id];
   return {
-    ...stage,
-    prompt: questionSet.prompts[stageIndex]
+    key: stage.key,
+    name: content.stages[stageIndex],
+    prompt: set.prompts[stageIndex],
+    caseText: stage.key === "analogy" ? set.caseText : ""
   };
+}
+
+function fullQuestionText(question) {
+  return [question.prompt, question.caseText].filter(Boolean).join("\n\n");
 }
 
 function trialPath(mode, source) {

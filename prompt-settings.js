@@ -16,8 +16,7 @@
   let release = null;
   let drafts = null;
   let controller = null;
-
-  for (const stage of stages) testStage.add(new Option(stage.name, stage.key));
+  let sampleContent = null;
 
   function request(path, body) {
     const options = { signal: controller.signal };
@@ -40,8 +39,8 @@
   }
 
   function showSampleTask() {
-    const task = questionAt(primaryQuestionSets.find(set => set.mode === mode), testStage.selectedIndex);
-    testTask.value = task.prompt;
+    const task = questionAt(primaryQuestionSets.find(set => set.mode === mode), testStage.selectedIndex, sampleContent);
+    testTask.value = fullQuestionText(task);
     testOutput.textContent = "";
   }
 
@@ -85,8 +84,12 @@
     dialog.showModal();
     status.textContent = "正在加载已发布的提示词…";
     try {
-      const published = await request("");
+      const [published, taskContent] = await Promise.all([
+        request(""), requestExperimentApi("task-content", { signal: session.signal })
+      ]);
       if (session.signal.aborted) return;
+      sampleContent = taskContent.content;
+      testStage.replaceChildren(...stages.map((stage, index) => new Option(sampleContent.stages[index], stage.key)));
       showRelease(published);
       editor.classList.remove("is-hidden");
       status.textContent = "";
@@ -99,7 +102,7 @@
   dialog.addEventListener("close", () => {
     controller?.abort();
     controller = null;
-    release = drafts = null;
+    release = drafts = sampleContent = null;
     mode = "C";
     editor.classList.add("is-hidden");
     editor.disabled = false;

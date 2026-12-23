@@ -123,13 +123,19 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .task-stimulus.is-hidden { display: none; }
 .task-copy { display: grid; gap: clamp(8px, 2vh, 20px); width: min(100%, 930px); margin: auto; text-align: center; }
 .task-content :is(h2, label, .ai-footnote, .input-action) { font: inherit; }
-.task-content h2 { letter-spacing: normal; margin: 0; }
+.task-content :is(h2, .thinking-instruction, #taskPrompt) {
+  font-size: clamp(22px, 2.2vw, 26px);
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 1.55;
+  margin: 0;
+}
 .question-view:not(.is-hidden) { display: grid; gap: clamp(8px, 2vh, 20px); }
-.prompt-box p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.prompt-box :is(p, .task-case) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.task-case { border-top: 1px solid var(--line); margin-top: var(--space-4); padding-top: var(--space-4); }
 .case-prompt { text-align: start; }
 .answer-field:not(.is-hidden) { display: grid; gap: 8px; margin-inline: auto; text-align: start; width: min(100%, 700px); }
 .oral-recall h2 { text-align: center; }
-.thinking-instruction { margin: 0; }
 .answer-field textarea { min-height: 90px; resize: vertical; width: 100%; }
 .initial-thought { background: var(--soft); margin: 0; overflow-wrap: anywhere; padding: 10px 12px; text-align: start; white-space: pre-wrap; }
 .initial-thought:empty { display: none; }
@@ -161,6 +167,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .prompt-mode-tabs button[aria-pressed="true"] { background: var(--black); color: var(--white); }
 .prompt-editor textarea { display: block; line-height: 1.6; margin-bottom: var(--space-4); }
 .prompt-editor-actions { margin-top: var(--space-4); }
+.content-selects, .content-name-fields { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.content-selects select { background: var(--white); border: 1px solid var(--black); border-radius: var(--r-sm); display: block; font: inherit; margin-top: 4px; min-height: 44px; padding: 6px 10px; width: 100%; }
+.content-name-fields input { display: block; font-weight: 400; margin: 4px 0 8px; }
 .prompt-test { border-block: 1px solid var(--line); margin-top: var(--space-4); padding: var(--space-3) 0; }
 .prompt-test summary { cursor: pointer; font-weight: 600; }
 .prompt-test label { margin-top: var(--space-3); }
