@@ -11,7 +11,7 @@ const phaseAnchors = {
 
 function emptySession() {
   return { participantId: "", promptSession: null, rounds: [], roundIndex: 0, stageIndex: 0,
-    phase: "resting", nextReserve: 0, timerId: null, anchors: [] };
+    phase: "resting", nextReserve: 0, timerId: null, anchors: [], hasUnexportedRecords: false };
 }
 
 let state = emptySession();
@@ -30,9 +30,9 @@ const els = {
   progress: $("#progressIndicator"), progressBar: $("#progressBar"), stepper: $("#stepper"),
   bell: $("#bellButton"), next: $("#nextButton"), previous: $("#previousButton"), refreshMode: $("#refreshMode"),
   taskPanel: $("#taskPanel"), taskContent: $("#taskContent"), taskStimulus: $("#taskStimulus"),
-  fullscreen: $("#fullscreenButton"), completion: $("#completion"), aiCard: $("#aiCard"),
+  fullscreen: $("#fullscreenButton"), exit: $("#exitButton"), completion: $("#completion"), aiCard: $("#aiCard"),
   aiAnswer: $("#aiAnswer"), aiInstruction: $("#aiInstruction"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
-  helpDialog: $("#helpDialog"), restScreen: $("#restScreen")
+  helpDialog: $("#helpDialog"), exitDialog: $("#exitDialog"), restScreen: $("#restScreen")
 };
 
 function createAttempt(round, questionSet) {
@@ -73,6 +73,7 @@ function toast(message) {
 }
 
 function logAnchor(type) {
+  if (state.anchors.length) state.hasUnexportedRecords = true;
   state.anchors.push({
     roundIndex: state.roundIndex, attemptIndex: currentRound().attempts.length - 1,
     stageIndex: state.stageIndex, type, phase: state.phase, timestamp: beijingTimestamp()
@@ -400,7 +401,9 @@ async function startExperiment(event) {
   document.body.classList.add("is-experiment");
   setPointerHidden(true);
   els.fullscreen.classList.remove("is-hidden");
+  els.exit.classList.remove("is-hidden");
   els.promptSettings.classList.add("is-hidden");
+  els.taskContentButton.classList.add("is-hidden");
   for (const id of ["initialTitle", "humanTitle", "aiTitle", "aiInstruction", "finalTitle", "recallTitle"]) {
     document.getElementById(id).textContent = currentText().instructions[id];
   }
@@ -413,15 +416,27 @@ function resetToHome() {
   document.body.classList.remove("is-experiment");
   setPointerHidden(false);
   els.fullscreen.classList.add("is-hidden");
+  els.exit.classList.add("is-hidden");
   els.promptSettings.classList.remove("is-hidden");
+  els.taskContentButton.classList.remove("is-hidden");
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   els.headerParticipant.textContent = "未开始";
   els.participant.value = "";
   els.workspace.classList.add("is-hidden");
   els.completion.classList.add("is-hidden");
   els.intro.classList.remove("is-hidden");
+  els.toast.classList.remove("show");
   $("#headerExport").disabled = true;
   els.participant.focus();
+}
+
+function exitExperiment() {
+  if (!state.hasUnexportedRecords) {
+    resetToHome();
+    return;
+  }
+  els.exitDialog.returnValue = "";
+  els.exitDialog.showModal();
 }
 
 function exportData() {
@@ -474,6 +489,7 @@ function exportData() {
   link.href = URL.createObjectURL(blob);
   link.download = `fieldwork-${state.participantId}.txt`;
   link.click();
+  state.hasUnexportedRecords = false;
   window.setTimeout(() => URL.revokeObjectURL(link.href), 0);
   toast("已导出排程、时间标记及回答 TXT");
 }
@@ -490,16 +506,19 @@ els.initialInput.maxLength = els.finalIdea.maxLength = els.taskReview.maxLength 
 els.initialInput.addEventListener("input", () => {
   const trial = currentTrial();
   trial.initial = els.initialInput.value;
+  state.hasUnexportedRecords = true;
   trial.aiError = "";
 });
 els.finalIdea.addEventListener("input", () => {
   const trial = currentTrial();
   trial.finalIdea = els.finalIdea.value;
+  state.hasUnexportedRecords = true;
   trial.finalIdeaAt = trial.finalIdea.trim() ? beijingTimestamp() : "";
 });
 els.taskReview.addEventListener("input", () => {
   const trial = currentTrial();
   trial.recall = els.taskReview.value;
+  state.hasUnexportedRecords = true;
   trial.recallAt = trial.recall.trim() ? beijingTimestamp() : "";
 });
 $("#headerExport").addEventListener("click", exportData);
@@ -513,6 +532,10 @@ $("#returnLastTask").addEventListener("click", () => {
   els.next.focus({ preventScroll: true });
 });
 els.fullscreen.addEventListener("click", toggleFullscreen);
+els.exit.addEventListener("click", exitExperiment);
+els.exitDialog.addEventListener("close", () => {
+  if (els.exitDialog.returnValue === "exit") resetToHome();
+});
 document.addEventListener("fullscreenchange", () => {
   els.fullscreen.textContent = document.fullscreenElement ? "退出全屏" : "全屏";
 });
@@ -547,7 +570,7 @@ document.addEventListener("keydown", event => {
     setPointerHidden(!els.taskContent.classList.contains("pointer-hidden"));
   }
   if (event.key === "Escape") setPointerHidden(false);
-  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || els.helpDialog.open ||
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || els.helpDialog.open || els.exitDialog.open ||
       event.target.closest("input, textarea, [contenteditable], select, .plan-scroll")) return;
   if (event.key === "ArrowRight") {
     event.preventDefault();

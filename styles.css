@@ -179,6 +179,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .prompt-settings-status:empty { display: none; }
 .dialog-header { align-items: start; display: flex; justify-content: space-between; margin-bottom: var(--space-6); }
 .dialog-header h2 { font-size: 24px; }
+.exit-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; margin-top: var(--space-6); }
 .dialog-list { line-height: 1.7; margin: 0; padding-left: 20px; }
 .dialog-list li + li { margin-top: var(--space-2); }
 .sr-only { height: 1px; margin: -1px; overflow: hidden; position: absolute; width: 1px; clip: rect(0, 0, 0, 0); }
@@ -211,7 +212,10 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 }
 @media (max-width: 460px) {
   .field-row { align-items: stretch; flex-direction: column; }
-  .header-actions { gap: 6px; }
+  .topbar { column-gap: 4px; padding-inline: 8px; }
+  .brand span:last-child { display: none; }
+  .header-actions { gap: 4px; }
+  .header-actions .button { padding-inline: 6px; }
   .task-actions { grid-template-columns: 44px 44px minmax(0, 1fr) max-content; }
   #bellButton { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
   #refreshMode { grid-row: 1; }

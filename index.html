@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=task-content-1" />
+    <link rel="stylesheet" href="styles.css?v=header-exit-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -35,6 +35,8 @@
         <button class="button button-secondary is-hidden" id="fullscreenButton" type="button">全屏</button>
         <button class="button button-secondary" id="headerExport" type="button" disabled>导出</button>
         <button class="button button-secondary" id="promptSettingsButton" type="button" aria-haspopup="dialog">提示词设置</button>
+        <button class="button button-secondary" id="taskContentButton" type="button" aria-haspopup="dialog">题目与引导语</button>
+        <button class="button button-secondary is-hidden" id="exitButton" type="button">退出</button>
         <button class="icon-button" id="helpButton" type="button" aria-label="查看实验说明" aria-expanded="false">?</button>
       </div>
     </header>
@@ -48,7 +50,6 @@
             <p>欢迎参加本次设计认知实验。实验将记录你在不同任务中的思考过程，并探索人机协作如何影响设计构想。</p>
             <p>请在实验员完成设备调试后开始。使用箭头切换步骤，按铃记录时间点。</p>
             <p>任务区内的输入框和操作按钮可直接用鼠标。主试可按 F2 切换任务区其余位置的鼠标指针。</p>
-            <button class="button button-secondary" id="taskContentButton" type="button" aria-haspopup="dialog">题目与引导语</button>
           </div>
           <form class="participant-form" id="participantForm" novalidate>
             <label for="participantId">实验编号 <span aria-hidden="true">*</span></label>
@@ -235,6 +236,14 @@
       <p class="prompt-settings-status" id="taskContentStatus" role="status"></p>
     </dialog>
 
+    <dialog id="exitDialog" aria-labelledby="exitTitle">
+      <h2 id="exitTitle">本场实验有未导出的记录</h2>
+      <form class="exit-actions" method="dialog">
+        <button class="button button-secondary" id="continueExperiment" type="submit" value="continue" autofocus>继续实验</button>
+        <button class="button button-primary" id="confirmExit" type="submit" value="exit">退出实验</button>
+      </form>
+    </dialog>
+
     <dialog id="helpDialog" aria-labelledby="helpTitle">
       <div class="dialog-header"><h2 id="helpTitle">实验须知</h2><button class="icon-button" id="closeHelp" type="button" aria-label="关闭说明">×</button></div>
       <ol class="dialog-list">
@@ -250,7 +259,7 @@
     <script src="questions.js?v=task-content-1"></script>
     <script src="experiment-plan.js?v=task-content-1"></script>
     <script src="site-access.js?v=site-access-1"></script>
-    <script src="app.js?v=task-content-1"></script>
+    <script src="app.js?v=header-exit-1"></script>
     <script src="prompt-settings.js?v=task-content-1"></script>
     <script src="task-content-editor.js?v=task-content-1"></script>
     <script src="voice.js?v=cpg-5"></script>
