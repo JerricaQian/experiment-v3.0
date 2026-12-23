@@ -2,7 +2,7 @@
 
 ## 本地运行
 
-在仓库根目录运行 `npx wrangler@4 dev`。Wrangler 会构建静态资源并运行同源 API，使用本机 D1 数据库。需要本地入口密码时，将 `SITE_PASSWORD` 写入未跟踪的 `.dev.vars`。测试真实 AI 回复还需添加 `OPENAI_API_KEY`。
+在仓库根目录运行 `node scripts/build-preview.mjs`，再运行 `npx wrangler@4 dev --assets=./preview-dist`。本地前端和 API 使用同一网址，提示词版本保存在本机 D1。将本地入口密码 `SITE_PASSWORD` 写入未跟踪的 `.dev.vars`。测试真实 AI 回复时，在同一个文件中添加 `OPENAI_API_KEY`。
 
 ## 已实现
 
@@ -16,9 +16,12 @@
 - 非 IC 条件在每个任务中各有一次内嵌 AI 协作机会；导出记录包含聊天内容。
 - 响应式布局、语义化 HTML、键盘焦点和无障碍弹窗。
 
-## Cloudflare 发布
+## 发布
 
-[打开 3.0 测试站](https://design-cognition-experiment-v3.2096123522.workers.dev)
+[打开 3.0 测试站](https://jerricaqian.github.io/experiment-v3.0/)
+
+- GitHub Pages 从本仓库的 `main` 分支发布前端。
+- Cloudflare Worker 对外提供 `/api/*` 接口，原测试网址会跳转到 GitHub Pages。
 
 - 测试站 Worker 为 `design-cognition-experiment-v3`，使用独立的 D1 数据库 `design-cognition-prompts-v3`。
 - Cloudflare Builds 使用独立仓库 `JerricaQian/experiment-v3.0` 的 `main` 分支，根目录为仓库根目录，部署命令为 `npx wrangler@4 deploy`。关闭其他分支的预览构建。
