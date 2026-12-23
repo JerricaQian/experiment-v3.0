@@ -38,25 +38,25 @@ test("each participant gets seven distinct rounds and a complementary H/A pair f
   }
 });
 
-test("the T01–T09 question bank preserves the numbered headings and inline analogy cases", () => {
+test("the T01–T09 question bank preserves the stage names and inline analogy cases", () => {
   const sets = evaluate('questionSets.map(set => stages.map((_, index) => questionAt(set, index)))');
   assert.deepEqual(evaluate('reserveQuestionSets.map(set => set.id)'), ["T08", "T09"]);
   const caseNames = ["Keep", "Airbnb", "潮汐", "薄荷健康", "高德地图", "多邻国", "闲鱼", "Google Arts & Culture", "滴答清单"];
   assert.equal(sets.length, caseNames.length);
   sets.forEach((set, index) => {
     assert.equal(set.length, 7);
-    assert.equal(set[4].heading, "5. 反思");
+    assert.equal(set[4].name, "反思");
     assert.ok(set.every(({ prompt }) => /^(题目|问题)：/.test(prompt)));
     assert.ok(set[3].prompt.includes(caseNames[index]));
     assert.ok(set[3].prompt.includes("\n"));
   });
 });
 
-test("no AI has separate stage, question and recall pages while H and A both collect initial thoughts", () => {
+test("H and A have separate initial, thinking, final and recall pages after the question", () => {
   const paths = evaluate('[trialPath("no-ai", "H"), trialPath("P", "H"), trialPath("C", "A")]');
   assert.deepEqual(paths, [
     ["stage", "resting", "question", "recall"],
-    ["resting", "question", "initial", "human-response"],
-    ["resting", "question", "initial", "ai-response"]
+    ["stage", "resting", "question", "initial", "human-thinking", "final-idea", "recall"],
+    ["stage", "resting", "question", "initial", "ai-response", "final-idea", "recall"]
   ]);
 });

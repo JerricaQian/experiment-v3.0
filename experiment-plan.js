@@ -54,13 +54,13 @@ function questionAt(questionSet, stageIndex) {
   const stage = stages[stageIndex];
   return {
     ...stage,
-    heading: `${stageIndex + 1}. ${stage.name}`,
     prompt: questionSet.prompts[stageIndex]
   };
 }
 
 function trialPath(mode, source) {
-  if (mode === "no-ai") return ["stage", "resting", "question", "recall"];
-  if (source === "H") return ["resting", "question", "initial", "human-response"];
-  return ["resting", "question", "initial", "ai-response"];
+  const start = ["stage", "resting", "question"];
+  if (mode === "no-ai") return [...start, "recall"];
+  const thinking = source === "H" ? "human-thinking" : "ai-response";
+  return [...start, "initial", thinking, "final-idea", "recall"];
 }

@@ -128,6 +128,7 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .case-prompt { text-align: start; }
 .answer-field:not(.is-hidden) { display: grid; gap: 8px; margin-inline: auto; text-align: start; width: min(100%, 700px); }
 .oral-recall h2 { text-align: center; }
+.task-content .thinking-instruction { color: var(--ink); font-size: 16px; font-weight: 600; letter-spacing: normal; margin: 0; }
 .answer-field label { font-size: 14px; }
 .answer-field textarea { min-height: 90px; resize: vertical; width: 100%; }
 .initial-thought { background: var(--soft); color: var(--muted); font-size: 14px; line-height: 1.65; margin: 0; overflow-wrap: anywhere; padding: 10px 12px; text-align: start; white-space: pre-wrap; }

@@ -2,10 +2,11 @@
 
 const taskSeconds = 90;
 const responseLimit = 1500;
-const timedPhases = new Set(["initial", "human-response", "ai-response"]);
+const timedPhases = new Set(["initial", "human-thinking", "ai-response", "final-idea"]);
 const phaseAnchors = {
   stage: "stage_shown", resting: "rest_started", question: "rest_ended", recall: "oral_recall_shown",
-  initial: "initial_opened", "human-response": "human_response_opened", "ai-response": "ai_response_opened"
+  initial: "initial_opened", "human-thinking": "human_thinking_opened",
+  "ai-response": "ai_response_opened", "final-idea": "final_idea_opened"
 };
 
 function emptySession() {
@@ -19,18 +20,18 @@ const els = {
   intro: $("#introSection"), workspace: $("#workspace"), form: $("#participantForm"),
   participant: $("#participantId"), participantError: $("#participantError"), headerParticipant: $("#headerParticipant"),
   start: $("#startExperimentButton"), promptSettings: $("#promptSettingsButton"), condition: $("#conditionLabel"),
-  workspaceTitle: $("#workspaceTitle"), taskTitle: $("#taskTitle"), taskPrompt: $("#taskPrompt"),
+  workspaceTitle: $("#workspaceTitle"), taskPrompt: $("#taskPrompt"),
   promptBox: $("#promptBox"),
   stageView: $("#stageView"), stageTitle: $("#stageTitle"), questionView: $("#questionView"),
   oralRecall: $("#oralRecall"), taskReview: $("#taskReview"),
   initialField: $("#initialField"),
-  initialInput: $("#initialInput"), humanField: $("#humanField"), initialThought: $("#initialThought"),
-  humanAnswer: $("#humanAnswer"), timer: $("#timer"), taskTimer: $("#taskTimer"),
+  initialInput: $("#initialInput"), humanThinking: $("#humanThinking"), initialThought: $("#initialThought"),
+  finalField: $("#finalField"), finalIdea: $("#finalIdea"), timer: $("#timer"), taskTimer: $("#taskTimer"),
   progress: $("#progressIndicator"), progressBar: $("#progressBar"), stepper: $("#stepper"),
   bell: $("#bellButton"), next: $("#nextButton"), previous: $("#previousButton"), refreshMode: $("#refreshMode"),
   taskPanel: $("#taskPanel"), taskContent: $("#taskContent"), taskStimulus: $("#taskStimulus"),
   fullscreen: $("#fullscreenButton"), completion: $("#completion"), aiCard: $("#aiCard"),
-  aiAnswer: $("#aiAnswer"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
+  aiAnswer: $("#aiAnswer"), aiInstruction: $("#aiInstruction"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
   helpDialog: $("#helpDialog"), restScreen: $("#restScreen")
 };
 
@@ -38,8 +39,9 @@ function createAttempt(round, questionSet) {
   return {
     questionSet,
     trials: round.sources.map(source => ({
-      source, initial: "", response: "", responseAt: "", finished: false,
-      seconds: taskSeconds, thinkingStarted: false, pending: false, aiError: ""
+      source, initial: "",
+      aiReply: "", aiReplyAt: "", finalIdea: "", finalIdeaAt: "", recall: "", recallAt: "",
+      seconds: taskSeconds, thinkingStarted: false, finished: false, pending: false, aiError: ""
     }))
   };
 }
@@ -139,11 +141,13 @@ function startTimer() {
 function updateTaskActions() {
   const trial = currentTrial();
   const aiPage = state.phase === "ai-response";
-  els.previous.disabled = state.phase === currentPath()[0] || trial.pending || trial.finished || (aiPage && Boolean(trial.response));
-  els.next.disabled = trial.pending || (aiPage && !trial.response);
+  els.previous.disabled = state.phase === currentPath()[0] || trial.pending || trial.finished;
+  els.next.disabled = trial.pending || (aiPage && !trial.aiReply);
   els.refreshMode.disabled = trial.pending || state.nextReserve >= reserveQuestionSets.length || trial.finished;
-  els.sendAi.disabled = trial.pending || Boolean(trial.response);
-  els.sendAi.classList.toggle("is-hidden", Boolean(trial.response));
+  const answered = Boolean(trial.aiReply);
+  els.sendAi.disabled = trial.pending || answered;
+  els.sendAi.classList.toggle("is-hidden", answered);
+  els.aiInstruction.classList.toggle("is-hidden", !answered);
   els.sendAi.textContent = trial.pending ? "AI 正在回答…" : trial.aiError ? "重试 AI 回答" : "生成 AI 回答";
   els.aiFootnote.textContent = trial.aiError;
 }
@@ -156,8 +160,7 @@ function renderTask() {
   const resting = phase === "resting";
   const aiPage = phase === "ai-response";
   const initialPage = phase === "initial";
-  const humanPage = phase === "human-response";
-  const independent = round.mode === "no-ai";
+  const finalPage = phase === "final-idea";
   const recallPage = phase === "recall";
   const label = modeLabel(round.mode);
   const modeTask = (round.modeRound - 1) * stages.length + state.stageIndex + 1;
@@ -165,13 +168,12 @@ function renderTask() {
   els.workspaceTitle.textContent = label;
   els.condition.textContent = `第 ${state.roundIndex + 1} / ${state.rounds.length} 轮 · 本模式第 ${modeTask} / ${total} 项`;
   els.stageTitle.textContent = question.name;
-  els.taskTitle.textContent = independent ? "" : question.heading;
-  els.taskTitle.classList.toggle("is-hidden", independent);
   els.taskPrompt.textContent = question.prompt;
   els.promptBox.classList.toggle("case-prompt", question.key === "analogy");
-  const titles = { stage: "stageTitle", resting: "restScreen", initial: "initialTitle",
-    "human-response": "humanTitle", "ai-response": "aiTitle", recall: "recallTitle" };
-  els.taskPanel.setAttribute("aria-labelledby", titles[phase] || (independent ? "taskPrompt" : "taskTitle"));
+  const titles = { stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
+    initial: "initialTitle", "human-thinking": "humanTitle", "ai-response": "aiTitle",
+    "final-idea": "finalTitle", recall: "recallTitle" };
+  els.taskPanel.setAttribute("aria-labelledby", titles[phase]);
   els.restScreen.classList.toggle("is-hidden", !resting);
   els.taskStimulus.classList.toggle("is-hidden", resting || aiPage);
   els.stageView.classList.toggle("is-hidden", phase !== "stage");
@@ -180,15 +182,16 @@ function renderTask() {
   els.taskTimer.classList.toggle("is-concealed", !isTimedPhase(phase) || aiPage);
   els.aiCard.classList.toggle("is-hidden", !aiPage);
   els.initialField.classList.toggle("is-hidden", !initialPage);
-  els.humanField.classList.toggle("is-hidden", !humanPage);
-  els.initialInput.disabled = !initialPage;
+  els.humanThinking.classList.toggle("is-hidden", phase !== "human-thinking");
+  els.finalField.classList.toggle("is-hidden", !finalPage);
+  els.initialInput.disabled = !initialPage || Boolean(trial.aiReply);
   els.initialInput.value = trial.initial;
-  els.humanAnswer.disabled = !humanPage || trial.finished;
-  els.humanAnswer.value = humanPage ? trial.response : "";
+  els.finalIdea.disabled = !finalPage || trial.finished;
+  els.finalIdea.value = trial.finalIdea;
   els.taskReview.disabled = !recallPage || trial.finished;
-  els.taskReview.value = recallPage ? trial.response : "";
+  els.taskReview.value = trial.recall;
   els.initialThought.textContent = trial.initial;
-  els.aiAnswer.textContent = aiPage ? trial.response : "";
+  els.aiAnswer.textContent = aiPage ? trial.aiReply : "";
   els.taskStimulus.scrollTop = 0;
   els.aiCard.scrollTop = 0;
   renderTimer();
@@ -210,8 +213,9 @@ function enterPhase(phase, anchor = phaseAnchors[phase]) {
     els.toast.classList.remove("show");
   }
   renderTask();
-  const inputByPhase = { initial: els.initialInput, "human-response": els.humanAnswer, "ai-response": els.sendAi, recall: els.taskReview };
-  (inputByPhase[phase] || els.next).focus({ preventScroll: true });
+  const inputByPhase = { initial: els.initialInput, "ai-response": els.sendAi, "final-idea": els.finalIdea, recall: els.taskReview };
+  const control = inputByPhase[phase];
+  (control && !control.disabled ? control : els.next).focus({ preventScroll: true });
 }
 
 function advanceTask() {
@@ -228,14 +232,15 @@ function advanceTask() {
     els.initialInput.focus();
     return;
   }
-  if (phase === "human-response" && !trial.response.trim()) {
-    toast("请先填写进一步思考后的回答。");
-    els.humanAnswer.focus();
+  if (phase === "final-idea" && !trial.finalIdea.trim()) {
+    toast("请先填写最终想法。");
+    els.finalIdea.focus();
     return;
   }
   const next = nextPhase();
   if (next) {
     if (phase === "initial") logAnchor("initial_submitted");
+    if (phase === "final-idea") logAnchor("final_idea_submitted");
     if (next === "recall") logAnchor("thinking_ended");
     enterPhase(next);
     return;
@@ -243,7 +248,6 @@ function advanceTask() {
 
   stopTimer();
   trial.finished = true;
-  if (phase !== "recall") logAnchor("thinking_ended");
   logAnchor("trial_completed");
   if (state.stageIndex < stages.length - 1) {
     state.stageIndex++;
@@ -275,7 +279,10 @@ function repeatRound() {
 
 function aiInput() {
   const prior = currentAttempt().trials.slice(0, state.stageIndex)
-    .flatMap((item, index) => item.response.trim() ? [`${stages[index].name}（${item.source}）：${item.response.trim()}`] : []).join("\n");
+    .flatMap((item, index) => {
+      const answer = (item.source === "A" ? item.aiReply : item.finalIdea).trim();
+      return answer ? [`${stages[index].name}（${item.source}）：${answer}`] : [];
+    }).join("\n");
   const initial = `本题初步想法：\n${currentTrial().initial.trim()}`;
   const context = prior ? `\n\n此前活动的回答（供参考）：\n${prior}` : "";
   return (initial + context).slice(0, 12000);
@@ -283,7 +290,7 @@ function aiInput() {
 
 async function sendAiMessage() {
   const trial = currentTrial();
-  if (state.phase !== "ai-response" || !trial.initial.trim() || trial.pending || trial.response) return;
+  if (state.phase !== "ai-response" || !trial.initial.trim() || trial.pending || trial.aiReply) return;
   const session = state;
   const question = currentQuestion();
   trial.pending = true;
@@ -304,8 +311,8 @@ async function sendAiMessage() {
     });
     if (typeof payload.text !== "string" || !payload.text.trim()) throw new Error("AI 未返回文字，请重试。");
     if (state !== session) return;
-    trial.response = payload.text.trim();
-    trial.responseAt = beijingTimestamp();
+    trial.aiReply = payload.text.trim();
+    trial.aiReplyAt = beijingTimestamp();
     logAnchor("ai_answered");
   } catch (error) {
     if (state !== session) return;
@@ -314,10 +321,10 @@ async function sendAiMessage() {
   } finally {
     if (state === session) {
       trial.pending = false;
-      els.aiAnswer.textContent = trial.response;
+      els.aiAnswer.textContent = trial.aiReply;
       updateTaskActions();
       startTimer();
-      (trial.response ? els.next : els.sendAi).focus({ preventScroll: true });
+      (trial.aiReply ? els.next : els.sendAi).focus({ preventScroll: true });
     }
   }
 }
@@ -425,11 +432,20 @@ function exportData() {
           `${stageIndex + 1} · ${question.name} · 回答来源 ${sourceLabel}`, `题干：${question.prompt}`);
         lines.push("", "【时间锚点】");
         anchors.forEach(anchor => lines.push(`${anchor.timestamp}  ${anchor.type} · ${anchor.phase}`));
-        if (!independent) lines.push("", "【初步想法】", trial.initial);
-        const responseLabel = independent ? "【口述回顾】" : trial.source === "A" ? "【AI 回答】" : "【本人进一步思考】";
-        lines.push("", responseLabel);
-        if (trial.responseAt) lines.push(trial.responseAt);
-        lines.push(trial.response);
+        if (!independent) {
+          lines.push("", "【初步想法】", trial.initial);
+          if (trial.source === "A") {
+            lines.push("", "【AI 回答】");
+            if (trial.aiReplyAt) lines.push(trial.aiReplyAt);
+            lines.push(trial.aiReply);
+          }
+          lines.push("", "【最终想法】");
+          if (trial.finalIdeaAt) lines.push(trial.finalIdeaAt);
+          lines.push(trial.finalIdea);
+        }
+        lines.push("", "【口述回顾】");
+        if (trial.recallAt) lines.push(trial.recallAt);
+        lines.push(trial.recall);
       });
     });
   });
@@ -450,19 +466,22 @@ function completeExperiment() {
 }
 
 els.form.addEventListener("submit", startExperiment);
-els.initialInput.maxLength = els.humanAnswer.maxLength = els.taskReview.maxLength = responseLimit;
+els.initialInput.maxLength = els.finalIdea.maxLength = els.taskReview.maxLength = responseLimit;
 els.initialInput.addEventListener("input", () => {
   const trial = currentTrial();
   trial.initial = els.initialInput.value;
-  trial.response = trial.responseAt = trial.aiError = "";
+  trial.aiError = "";
 });
-for (const field of [els.humanAnswer, els.taskReview]) {
-  field.addEventListener("input", () => {
-    const trial = currentTrial();
-    trial.response = field.value;
-    trial.responseAt = field.value.trim() ? beijingTimestamp() : "";
-  });
-}
+els.finalIdea.addEventListener("input", () => {
+  const trial = currentTrial();
+  trial.finalIdea = els.finalIdea.value;
+  trial.finalIdeaAt = trial.finalIdea.trim() ? beijingTimestamp() : "";
+});
+els.taskReview.addEventListener("input", () => {
+  const trial = currentTrial();
+  trial.recall = els.taskReview.value;
+  trial.recallAt = trial.recall.trim() ? beijingTimestamp() : "";
+});
 $("#headerExport").addEventListener("click", exportData);
 $("#completionExport").addEventListener("click", exportData);
 $("#returnHome").addEventListener("click", resetToHome);
