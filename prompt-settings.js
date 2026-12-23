@@ -40,8 +40,8 @@
   }
 
   function showSampleTask() {
-    const task = questionAt(primaryQuestionSets[0], testStage.selectedIndex);
-    testTask.value = [task.prompt, task.caseText && `参考案例 · ${task.caseTitle}\n${task.caseText}`].filter(Boolean).join("\n\n");
+    const task = questionAt(primaryQuestionSets.find(set => set.mode === mode), testStage.selectedIndex);
+    testTask.value = task.prompt;
     testOutput.textContent = "";
   }
 

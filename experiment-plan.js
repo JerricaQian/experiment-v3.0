@@ -40,7 +40,7 @@ function createExperimentPlan(participantId) {
     return {
       mode,
       modeRound,
-      questionSet: sets[roundIndex],
+      questionSet: sets.filter(set => set.mode === mode)[modeRound - 1],
       sources
     };
   });
@@ -54,9 +54,8 @@ function questionAt(questionSet, stageIndex) {
   const stage = stages[stageIndex];
   return {
     ...stage,
-    prompt: questionSet.prompts[stageIndex],
-    caseTitle: stage.key === "analogy" ? questionSet.caseTitle : "",
-    caseText: stage.key === "analogy" ? questionSet.caseText : ""
+    heading: `${stageIndex + 1}. ${stage.name}`,
+    prompt: questionSet.prompts[stageIndex]
   };
 }
 

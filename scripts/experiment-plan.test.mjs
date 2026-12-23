@@ -21,9 +21,12 @@ test("each participant gets seven distinct rounds and a complementary H/A pair f
     assert.deepEqual(plan[0].sources, Array(7).fill("H"));
     assert.equal(plan[0].mode, "no-ai");
     assert.equal(new Set(plan.map(round => round.questionSet.id)).size, 7);
-    for (const mode of ["C", "P", "G"]) {
+    assert.equal(plan[0].questionSet.id, "T01");
+    const bindings = { C: ["T02", "T03"], P: ["T04", "T05"], G: ["T06", "T07"] };
+    for (const [mode, sets] of Object.entries(bindings)) {
       const rounds = plan.filter(round => round.mode === mode);
       assert.deepEqual(rounds.map(round => round.modeRound), [1, 2]);
+      assert.deepEqual(rounds.map(round => round.questionSet.id).sort(), sets);
       const [first, second] = rounds.map(round => round.sources);
       assert.equal(first.length, 7);
       assert.equal(second.length, 7);
@@ -35,19 +38,18 @@ test("each participant gets seven distinct rounds and a complementary H/A pair f
   }
 });
 
-test("each main and reserve set presents its matched reference only during analogy", () => {
+test("the T01–T09 question bank preserves the numbered headings and inline analogy cases", () => {
   const sets = evaluate('questionSets.map(set => stages.map((_, index) => questionAt(set, index)))');
-  const expected = [
-    "社区球场预约板", "城市漫步卡", "图书馆安静区", "社区工具柜", "市集导览板",
-    "共享休息空间的座位翻牌", "自助书架", "公园路线牌", "学校共享冰箱"
-  ];
-  assert.deepEqual(sets.map(set => set[3].caseTitle), expected);
-  assert.equal(new Set(sets.map(set => set[3].caseText)).size, expected.length);
-  for (const set of sets) {
+  assert.deepEqual(evaluate('reserveQuestionSets.map(set => set.id)'), ["T08", "T09"]);
+  const caseNames = ["Keep", "Airbnb", "潮汐", "薄荷健康", "高德地图", "多邻国", "闲鱼", "Google Arts & Culture", "滴答清单"];
+  assert.equal(sets.length, caseNames.length);
+  sets.forEach((set, index) => {
     assert.equal(set.length, 7);
-    assert.ok(set.every(({ prompt }) => prompt.trim()));
-    assert.deepEqual(set.filter(({ caseText }) => caseText).map(({ key }) => key), ["analogy"]);
-  }
+    assert.equal(set[4].heading, "5. 反思");
+    assert.ok(set.every(({ prompt }) => /^(题目|问题)：/.test(prompt)));
+    assert.ok(set[3].prompt.includes(caseNames[index]));
+    assert.ok(set[3].prompt.includes("\n"));
+  });
 });
 
 test("only C/P/G H trials have an initial thought page before the human answer", () => {

@@ -3,10 +3,6 @@
 const taskSeconds = 90;
 const responseLimit = 1500;
 const timedPhases = new Set(["thinking", "initial", "human-response", "ai-response"]);
-const phaseLabels = {
-  question: "查看题目", thinking: "开始思考", recall: "进入口述回顾",
-  initial: "填写初步想法", "human-response": "提交并继续思考", "ai-response": "进入 AI 回答"
-};
 const phaseAnchors = {
   question: "rest_ended", thinking: "independent_thinking_opened", recall: "oral_recall_shown",
   initial: "initial_opened", "human-response": "human_response_opened", "ai-response": "ai_response_opened"
@@ -24,13 +20,13 @@ const els = {
   participant: $("#participantId"), participantError: $("#participantError"), headerParticipant: $("#headerParticipant"),
   start: $("#startExperimentButton"), promptSettings: $("#promptSettingsButton"), condition: $("#conditionLabel"),
   workspaceTitle: $("#workspaceTitle"), taskTitle: $("#taskTitle"), taskPrompt: $("#taskPrompt"),
-  caseStudy: $("#caseStudy"), caseTitle: $("#caseTitle"), caseContent: $("#caseContent"),
+  promptBox: $("#promptBox"),
   questionView: $("#questionView"), thinkingInstruction: $("#thinkingInstruction"), oralRecall: $("#oralRecall"),
   initialField: $("#initialField"),
   initialInput: $("#initialInput"), humanField: $("#humanField"), initialThought: $("#initialThought"),
   humanAnswer: $("#humanAnswer"), timer: $("#timer"), taskTimer: $("#taskTimer"),
   progress: $("#progressIndicator"), progressBar: $("#progressBar"), stepper: $("#stepper"),
-  bell: $("#bellButton"), next: $("#nextButton"), nextLabel: $("#nextLabel"), previous: $("#previousButton"), refreshMode: $("#refreshMode"),
+  bell: $("#bellButton"), next: $("#nextButton"), previous: $("#previousButton"), refreshMode: $("#refreshMode"),
   taskPanel: $("#taskPanel"), taskContent: $("#taskContent"), taskStimulus: $("#taskStimulus"),
   fullscreen: $("#fullscreenButton"), completion: $("#completion"), aiCard: $("#aiCard"),
   aiAnswer: $("#aiAnswer"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
@@ -141,7 +137,6 @@ function updateTaskActions() {
   const aiPage = state.phase === "ai-response";
   els.previous.disabled = state.phase === "resting" || trial.pending || trial.finished || (aiPage && Boolean(trial.response));
   els.next.disabled = trial.pending || (aiPage && !trial.response);
-  els.nextLabel.textContent = trial.finished ? "返回完成页" : phaseLabels[nextPhase()] || "完成任务";
   els.refreshMode.disabled = trial.pending || state.nextReserve >= reserveQuestionSets.length || trial.finished;
   els.sendAi.disabled = trial.pending || Boolean(trial.response);
   els.sendAi.classList.toggle("is-hidden", Boolean(trial.response));
@@ -164,11 +159,9 @@ function renderTask() {
   const total = modes.find(mode => mode.id === round.mode).taskCount;
   els.workspaceTitle.textContent = label;
   els.condition.textContent = `第 ${state.roundIndex + 1} / ${state.rounds.length} 轮 · 本模式第 ${modeTask} / ${total} 项`;
-  els.taskTitle.textContent = question.name;
+  els.taskTitle.textContent = question.heading;
   els.taskPrompt.textContent = question.prompt;
-  els.caseStudy.classList.toggle("is-hidden", !question.caseText);
-  els.caseTitle.textContent = question.caseTitle ? `参考案例 · ${question.caseTitle}` : "";
-  els.caseContent.textContent = question.caseText;
+  els.promptBox.classList.toggle("case-prompt", question.key === "analogy");
   const titles = { resting: "restScreen", initial: "initialTitle", "human-response": "humanTitle", "ai-response": "aiTitle", recall: "recallTitle" };
   els.taskPanel.setAttribute("aria-labelledby", titles[phase] || "taskTitle");
   els.restScreen.classList.toggle("is-hidden", !resting);
@@ -293,7 +286,7 @@ async function sendAiMessage() {
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify({
         condition: currentRound().mode, stage: question.name, stageIndex: state.stageIndex + 1,
-        taskPrompt: [question.prompt, question.caseText && `参考案例 · ${question.caseTitle}\n${question.caseText}`].filter(Boolean).join("\n\n"),
+        taskPrompt: question.prompt,
         participantInput: aiInput(), sessionId: state.promptSession.sessionId
       })
     });
@@ -403,7 +396,7 @@ function exportData() {
     "回答来源：独立思考 = 口述回顾，H = 本人进一步思考，A = AI 回答", "", "【分配表】"
   ];
   state.rounds.forEach((round, index) => {
-    lines.push(`第 ${index + 1} 轮 · ${modeLabel(round.mode)} · ${round.questionSet.id} ${round.questionSet.name} · ${stages.map((stage, i) => `${stage.name} ${round.mode === "no-ai" ? "独立思考" : round.sources[i]}`).join(" / ")}`);
+    lines.push(`第 ${index + 1} 轮 · ${modeLabel(round.mode)} · ${round.questionSet.id} · ${stages.map((stage, i) => `${stage.name} ${round.mode === "no-ai" ? "独立思考" : round.sources[i]}`).join(" / ")}`);
   });
   state.rounds.forEach((round, roundIndex) => {
     round.attempts.forEach(({ questionSet, trials }, attemptIndex) => {
@@ -416,9 +409,8 @@ function exportData() {
         const independent = round.mode === "no-ai";
         const sourceLabel = independent ? "独立思考" : trial.source;
         lines.push("", "========================================",
-          `第 ${roundIndex + 1} 轮 · ${modeLabel(round.mode)} · 题组 ${questionSet.id} ${questionSet.name} · 尝试 ${attemptIndex + 1}（${status}）`,
+          `第 ${roundIndex + 1} 轮 · ${modeLabel(round.mode)} · 题组 ${questionSet.id} · 尝试 ${attemptIndex + 1}（${status}）`,
           `${stageIndex + 1} · ${question.name} · 回答来源 ${sourceLabel}`, `题干：${question.prompt}`);
-        if (question.caseText) lines.push(`参考案例 · ${question.caseTitle}`, question.caseText);
         lines.push("", "【时间锚点】");
         anchors.forEach(anchor => lines.push(`${anchor.timestamp}  ${anchor.type} · ${anchor.phase}`));
         if (independent) return;
