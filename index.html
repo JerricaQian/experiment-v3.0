@@ -48,7 +48,7 @@
         <div class="intro-grid">
           <div class="intro-copy">
             <p>欢迎参加本次设计认知实验。实验将记录你在不同任务中的思考过程，并探索人机协作如何影响设计构想。</p>
-            <p>请在实验员完成设备调试后开始。使用箭头切换步骤，按铃记录时间点。</p>
+            <p>请在实验员完成设备调试后开始。用 ←／→ 切换步骤，用 ↑／↓ 按铃记录时间点。</p>
             <p>任务区内的输入框和操作按钮可直接用鼠标。主试可按 F2 切换任务区其余位置的鼠标指针。</p>
           </div>
           <form class="participant-form" id="participantForm" novalidate>
@@ -139,9 +139,9 @@
               </div>
             </div>
             <div class="task-actions">
-              <button class="button button-secondary arrow-button" id="previousButton" type="button" aria-label="上一步" title="上一步">←</button>
-              <button class="button button-secondary arrow-button" id="nextButton" type="button" aria-label="下一步" title="下一步">→</button>
-              <button class="button button-primary" id="bellButton" type="button">按铃</button>
+              <button class="button button-secondary arrow-button" id="previousButton" type="button" aria-label="上一步" aria-keyshortcuts="ArrowLeft" title="上一步">←</button>
+              <button class="button button-secondary arrow-button" id="nextButton" type="button" aria-label="下一步" aria-keyshortcuts="ArrowRight" title="下一步">→</button>
+              <button class="button button-primary" id="bellButton" type="button" aria-keyshortcuts="ArrowUp ArrowDown">按铃</button>
               <button class="button button-secondary" id="refreshMode" type="button">换题重做</button>
             </div>
           </article>
@@ -249,7 +249,7 @@
       <ol class="dialog-list">
         <li>使用左右箭头逐页切换。no AI模式单独呈现阶段名和题目，思考结束后可录入回顾。
           <br>C、P、G 都先填写初步想法。H 试次根据初步想法继续思考，A 试次结合 AI 回复继续思考，然后填写最终想法并口述回顾。</li>
-        <li>「按铃」记录当前时间。输入框和按钮支持鼠标和键盘。F2 可切换任务区的指针显示（部分 Mac 需按 Fn + F2）。</li>
+        <li>点击「按铃」或按 ↑／↓ 记录当前时间。输入框内的方向键用于移动光标。F2 可切换任务区的指针显示（部分 Mac 需按 Fn + F2）。</li>
         <li>左箭头可返回当前任务的上一步。「换题重做」使用下一套备用题重新开始当前轮。</li>
       </ol>
     </dialog>
@@ -259,7 +259,7 @@
     <script src="questions.js?v=task-content-1"></script>
     <script src="experiment-plan.js?v=task-content-1"></script>
     <script src="site-access.js?v=site-access-1"></script>
-    <script src="app.js?v=header-exit-1"></script>
+    <script src="app.js?v=arrow-keys-1"></script>
     <script src="prompt-settings.js?v=task-content-1"></script>
     <script src="task-content-editor.js?v=task-content-1"></script>
     <script src="voice.js?v=cpg-5"></script>

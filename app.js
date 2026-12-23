@@ -563,22 +563,27 @@ document.addEventListener("click", event => {
 els.taskContent.addEventListener("pointerdown", event => {
   if (event.pointerType !== "touch" && blocksTaskPointer(event.target)) event.preventDefault();
 }, true);
+const arrowButtons = new Map([
+  ["ArrowLeft", els.previous],
+  ["ArrowRight", els.next],
+  ["ArrowUp", els.bell],
+  ["ArrowDown", els.bell]
+]);
 document.addEventListener("keydown", event => {
-  if (event.repeat || !state.participantId || els.workspace.classList.contains("is-hidden")) return;
-  if (event.key === "F2") {
+  if (!state.participantId || els.workspace.classList.contains("is-hidden") ||
+      document.body.classList.contains("site-locked") || event.isComposing || event.defaultPrevented) return;
+  if (event.key === "F2" && !event.repeat) {
     event.preventDefault();
     setPointerHidden(!els.taskContent.classList.contains("pointer-hidden"));
   }
   if (event.key === "Escape") setPointerHidden(false);
+
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || els.helpDialog.open || els.exitDialog.open ||
       event.target.closest("input, textarea, [contenteditable], select, .plan-scroll")) return;
-  if (event.key === "ArrowRight") {
-    event.preventDefault();
-    advanceTask();
-  } else if (event.key === "ArrowLeft") {
-    event.preventDefault();
-    previousStep();
-  }
+  const button = arrowButtons.get(event.key);
+  if (!button) return;
+  event.preventDefault();
+  if (!event.repeat) button.click();
 });
 $("#helpButton").addEventListener("click", () => els.helpDialog.showModal());
 $("#closeHelp").addEventListener("click", () => els.helpDialog.close());
