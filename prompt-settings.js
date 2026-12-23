@@ -1,0 +1,140 @@
+"use strict";
+
+(() => {
+  const dialog = $("#promptSettingsDialog");
+  const editor = $("#promptEditor");
+  const modeTabs = $("#promptModeTabs");
+  const role = $("#promptRole");
+  const format = $("#promptFormat");
+  const testStage = $("#promptTestStage");
+  const testTask = $("#promptTestTask");
+  const testInput = $("#promptTestInput");
+  const testOutput = $("#promptTestOutput");
+  const status = $("#promptSettingsStatus");
+  const draftKey = "fieldwork:prompt-drafts:" + location.pathname;
+  let mode = "HC";
+  let release = null;
+  let drafts = null;
+  let controller = null;
+
+  for (const stage of stages) testStage.add(new Option(stage.name, stage.key));
+
+  function request(path, body) {
+    const options = { signal: controller.signal };
+    if (body !== undefined) {
+      options.headers = { "Content-Type": "application/json" };
+      options.method = "POST";
+      options.body = JSON.stringify(body);
+    }
+    return requestExperimentApi("prompt-settings" + path, options);
+  }
+
+  function loadDrafts(published) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(draftKey));
+      if (stored?.baseVersion === published.version && Object.keys(published.prompts).every(id =>
+        typeof stored.prompts?.[id]?.role === "string" && typeof stored.prompts[id].format === "string"
+      )) return stored.prompts;
+    } catch { /* Storage can be disabled in private browser settings. */ }
+    return structuredClone(published.prompts);
+  }
+
+  function showSampleTask() {
+    const task = tasks.find(item => item.condition === mode && item.stageIndex === testStage.selectedIndex);
+    testTask.value = [task.prompt.replace(/^(题目|问题)[：:]\s*/, ""), task.caseHtml].filter(Boolean).join("\n");
+    testOutput.textContent = "";
+  }
+
+  function selectMode(nextMode) {
+    mode = nextMode;
+    role.value = drafts[mode].role;
+    format.value = drafts[mode].format;
+    for (const button of modeTabs.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.promptMode === mode));
+    }
+    showSampleTask();
+  }
+
+  function showRelease(published) {
+    release = published;
+    drafts = loadDrafts(published);
+    $("#promptVersionLabel").textContent = `已发布 v${published.version}`;
+    selectMode(mode);
+  }
+
+  async function runEditorAction(progress, action) {
+    if (editor.disabled || !release) return;
+    const session = controller;
+    editor.disabled = true;
+    status.textContent = progress;
+    try {
+      await action(session);
+    } catch (error) {
+      if (!session.signal.aborted) status.textContent = error.message;
+    } finally {
+      if (controller === session) editor.disabled = false;
+    }
+  }
+
+  els.promptSettings.addEventListener("click", async () => {
+    if (state.participantId || dialog.open) return;
+    const session = controller = new AbortController();
+    dialog.showModal();
+    status.textContent = "正在加载已发布的提示词…";
+    try {
+      const published = await request("");
+      if (session.signal.aborted) return;
+      showRelease(published);
+      editor.classList.remove("is-hidden");
+      status.textContent = "";
+      role.focus();
+    } catch (error) {
+      if (!session.signal.aborted) status.textContent = error.message;
+    }
+  });
+  $("#closePromptSettings").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    controller?.abort();
+    controller = null;
+    release = drafts = null;
+    mode = "HC";
+    editor.classList.add("is-hidden");
+    editor.disabled = false;
+    for (const field of [role, format, testInput, testTask]) field.value = "";
+    testOutput.textContent = status.textContent = "";
+  });
+  modeTabs.addEventListener("click", event => {
+    const tab = event.target.closest("[data-prompt-mode]");
+    if (tab && drafts) selectMode(tab.dataset.promptMode);
+  });
+  role.addEventListener("input", () => { drafts[mode].role = role.value; });
+  format.addEventListener("input", () => { drafts[mode].format = format.value; });
+  testStage.addEventListener("change", showSampleTask);
+  $("#promptSaveDraft").addEventListener("click", () => {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ baseVersion: release.version, prompts: drafts }));
+      status.textContent = "草稿已保存在当前浏览器。";
+    } catch {
+      status.textContent = "浏览器暂时无法保存本机草稿。";
+    }
+  });
+  $("#promptTestButton").addEventListener("click", () => runEditorAction("正在生成测试回复…", async session => {
+    testOutput.textContent = "";
+    const reply = await request("/test", {
+      condition: mode,
+      draft: drafts[mode],
+      stage: testStage.selectedOptions[0].text,
+      taskPrompt: testTask.value,
+      participantInput: testInput.value
+    });
+    if (session.signal.aborted) return;
+    testOutput.textContent = reply.text;
+    status.textContent = "测试回复已生成。";
+  }));
+  $("#promptPublish").addEventListener("click", () => runEditorAction("正在发布…", async session => {
+    const published = await request("/publish", { baseVersion: release.version, prompts: drafts });
+    if (session.signal.aborted) return;
+    showRelease(published);
+    status.textContent = `已发布 v${published.version}，新实验将使用此版本。`;
+  }));
+})();

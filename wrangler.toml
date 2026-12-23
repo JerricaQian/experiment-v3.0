@@ -1,0 +1,18 @@
+name = "design-cognition-experiment-v3"
+main = "worker/src/staging.js"
+compatibility_date = "2026-11-16"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+[build]
+command = "node scripts/build-preview.mjs"
+
+[assets]
+directory = "./preview-dist"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "PROMPTS_DB"
+database_name = "design-cognition-prompts-v3"
+database_id = "7ce4de70-32b5-4ad5-814e-9abeacffd2fb"

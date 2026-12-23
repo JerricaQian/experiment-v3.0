@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="设计认知实验 3.0 测试站" />
+    <meta name="theme-color" content="#000000" />
+    <title>Fieldwork - 设计认知实验 3.0 测试站</title>
+    <link rel="stylesheet" href="styles.css?v=bell-markers-1" />
+  </head>
+  <body class="site-locked">
+    <section class="site-gate" aria-labelledby="siteAccessTitle">
+      <div class="site-access-card">
+        <h1 id="siteAccessTitle">进入 3.0 测试站</h1>
+        <form id="siteAccessForm">
+          <label for="sitePassword">网站密码</label>
+          <input id="sitePassword" type="password" autocomplete="current-password" maxlength="256" required />
+          <button class="button button-primary" type="submit">进入网站</button>
+          <p class="field-error" id="siteAccessStatus" role="status"></p>
+        </form>
+      </div>
+    </section>
+    <a class="skip-link" href="#main-content">跳至主要内容</a>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Fieldwork 首页">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <span>FIELDWORK</span>
+      </a>
+      <div class="session-summary" aria-live="polite">
+        <span class="label">SESSION</span>
+        <span id="headerParticipant">未开始</span>
+      </div>
+      <div class="header-actions">
+        <button class="button button-secondary is-hidden" id="fullscreenButton" type="button">全屏</button>
+        <button class="button button-secondary" id="headerExport" type="button" disabled>导出</button>
+        <button class="button button-secondary" id="promptSettingsButton" type="button" aria-haspopup="dialog">提示词设置</button>
+        <button class="icon-button" id="helpButton" type="button" aria-label="查看实验说明" aria-expanded="false">?</button>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <section class="intro-section" id="introSection" aria-labelledby="introTitle">
+        <p class="eyebrow">DESIGN COGNITION STUDY / 3.0 测试站</p>
+        <h1 id="introTitle">请把思考，留下来。</h1>
+        <div class="intro-grid">
+          <div class="intro-copy">
+            <p>欢迎参加本次设计认知实验。实验将记录你在不同任务中的思考过程，并探索人机协作如何影响设计构想。</p>
+            <p>请在实验员完成设备调试后开始。按铃记录时间点，使用箭头切换步骤。思考结束后，你将口述回顾过程。</p>
+            <p>任务区内的输入框和操作按钮可直接用鼠标。主试可按 F2 切换任务区其余位置的鼠标指针。</p>
+          </div>
+          <form class="participant-form" id="participantForm" novalidate>
+            <label for="participantId">实验编号 <span aria-hidden="true">*</span></label>
+            <div class="field-row">
+              <input id="participantId" name="participantId" type="text" autocomplete="off" maxlength="24" placeholder="例如：P-024" aria-describedby="participantHint participantError" required />
+              <button class="button button-primary" id="startExperimentButton" type="submit">进入实验</button>
+            </div>
+            <p class="field-hint" id="participantHint">编号仅用于关联本次实验的任务和标记数据。</p>
+            <p class="field-error" id="participantError" role="alert"></p>
+          </form>
+        </div>
+        <dl class="intro-meta">
+          <div><dt>任务数量</dt><dd>28 个</dd></div>
+          <div><dt>思考时长</dt><dd>90 秒 / 任务</dd></div>
+          <div><dt>协作条件</dt><dd>IC · HC · AC · SC</dd></div>
+        </dl>
+      </section>
+
+      <section class="workspace is-hidden" id="workspace" aria-labelledby="workspaceTitle">
+        <div class="workspace-heading">
+          <div>
+            <p class="eyebrow" id="conditionLabel">CONDITION / IC</p>
+            <h1 id="workspaceTitle">情境构建</h1>
+          </div>
+          <div class="timer-wrap" id="taskTimer" aria-label="当前任务计时">
+            <span class="label">剩余时间</span>
+            <output id="timer" class="timer">01:30</output>
+          </div>
+        </div>
+
+        <div class="progress-bar" aria-label="实验进度"><div id="progressIndicator"></div></div>
+        <div class="stepper" id="stepper" role="tablist" aria-label="实验模式切换"></div>
+
+        <div class="work-layout" id="workLayout">
+          <article class="task-panel" id="taskPanel" aria-labelledby="taskTitle">
+            <div class="task-panel-header">
+              <span class="task-index" id="taskIndex">01 / 10</span>
+              <span class="status-badge" id="taskStatus">准备中</span>
+            </div>
+            <div class="task-content" id="taskContent">
+              <div class="task-stimulus" id="taskStimulus">
+                <div class="task-copy">
+                  <h2 id="taskTitle">构想一个可感知的场景</h2>
+                  <div class="task-details is-hidden" id="taskDetails">
+                    <div class="prompt-box"><p id="taskPrompt">森林、动物、空气、声音、风景等</p></div>
+                    <section class="case-study is-hidden" id="caseStudy" aria-labelledby="caseTitle">
+                      <p class="sr-only" id="caseTitle">案例</p>
+                      <div id="caseContent"></div>
+                    </section>
+                    <p class="task-note" id="taskNote">请口述刚刚的想法生成的过程</p>
+                    <div class="review-input">
+                      <label class="sr-only" for="taskReview">回顾记录</label>
+                      <textarea id="taskReview" rows="4"></textarea>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <section class="ai-card is-hidden" id="aiCard" aria-labelledby="aiTitle">
+                <h2 class="sr-only" id="aiTitle">AI 协作</h2>
+                <div class="ai-copy" id="aiCopy">
+                  <div class="chat-history" id="chatHistory" role="log" aria-label="协作记录"></div>
+                  <label class="sr-only" for="ideaInput">发送给 AI 的内容</label>
+                  <textarea id="ideaInput" rows="3" placeholder="输入你的问题或初步想法…" disabled></textarea>
+                  <div class="chat-actions">
+                    <p class="ai-footnote" id="aiFootnote" role="status"></p>
+                    <button class="button button-secondary input-action" id="sendAi" type="button" disabled>发送</button>
+                  </div>
+                </div>
+              </section>
+              <div class="rest-screen is-hidden" id="restScreen" role="img" aria-label="静息十字">
+                <span class="fixation-cross" aria-hidden="true"></span>
+              </div>
+            </div>
+            <div class="task-actions">
+              <button class="button button-secondary arrow-button" id="previousButton" type="button" aria-label="上一步" title="上一步">←</button>
+              <button class="button button-secondary arrow-button" id="nextButton" type="button" aria-label="下一步" title="下一步">→</button>
+              <button class="button button-primary" id="bellButton" type="button">按铃</button>
+              <button class="button button-secondary" id="refreshMode" type="button">换题重做</button>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section class="completion is-hidden" id="completion" aria-labelledby="completionTitle">
+        <h1 id="completionTitle">实验已完成</h1>
+        <p id="completionSummary"></p>
+        <div class="completion-actions">
+          <button class="button button-primary" id="completionExport" type="button">导出记录</button>
+          <button class="button button-secondary" id="returnLastTask" type="button">返回最后一项</button>
+          <button class="button button-secondary" id="returnHome" type="button">返回首页</button>
+        </div>
+      </section>
+    </main>
+
+    <dialog class="prompt-settings" id="promptSettingsDialog" aria-labelledby="promptSettingsTitle">
+      <div class="dialog-header">
+        <h2 id="promptSettingsTitle">提示词设置</h2>
+        <button class="icon-button" id="closePromptSettings" type="button" aria-label="关闭提示词设置">×</button>
+      </div>
+      <fieldset class="prompt-editor is-hidden" id="promptEditor">
+        <legend class="sr-only">HC、AC、SC 提示词</legend>
+        <div class="prompt-editor-bar">
+          <div class="prompt-mode-tabs" id="promptModeTabs" role="group" aria-label="选择模式">
+            <button class="button button-secondary" type="button" data-prompt-mode="HC" aria-pressed="true">HC</button>
+            <button class="button button-secondary" type="button" data-prompt-mode="AC" aria-pressed="false">AC</button>
+            <button class="button button-secondary" type="button" data-prompt-mode="SC" aria-pressed="false">SC</button>
+          </div>
+          <span id="promptVersionLabel" class="muted"></span>
+        </div>
+        <label for="promptRole">角色与任务指令</label>
+        <textarea id="promptRole" rows="5" maxlength="4000"></textarea>
+        <label for="promptFormat">回复格式（可选）</label>
+        <textarea id="promptFormat" rows="4" maxlength="4000"></textarea>
+        <details class="prompt-test">
+          <summary>测试回复</summary>
+          <label for="promptTestStage">测试阶段</label>
+          <select id="promptTestStage"></select>
+          <label for="promptTestTask">测试题目</label>
+          <textarea id="promptTestTask" rows="3" maxlength="12000"></textarea>
+          <label for="promptTestInput">模拟被试输入</label>
+          <textarea id="promptTestInput" rows="3" maxlength="12000"></textarea>
+          <button class="button button-secondary" id="promptTestButton" type="button">生成测试回复</button>
+          <output class="prompt-test-output" id="promptTestOutput" aria-live="polite"></output>
+        </details>
+        <div class="prompt-editor-actions">
+          <button class="button button-secondary" id="promptSaveDraft" type="button">保存本机草稿</button>
+          <button class="button button-primary" id="promptPublish" type="button">发布版本</button>
+        </div>
+        <p class="field-hint">发布会为 HC、AC、SC 生成一个新版本，供之后开始的实验使用。</p>
+      </fieldset>
+      <p class="prompt-settings-status" id="promptSettingsStatus" role="status"></p>
+    </dialog>
+
+    <dialog id="helpDialog" aria-labelledby="helpTitle">
+      <div class="dialog-header"><h2 id="helpTitle">实验须知</h2><button class="icon-button" id="closeHelp" type="button" aria-label="关闭说明">×</button></div>
+      <ol class="dialog-list">
+        <li>使用右箭头依次进入静息、题目和思考。HC、AC、SC 在题目后先进入协作页。</li>
+        <li>「按铃」记录时间点。思考后点击右箭头进入回顾，再向实验员说明过程。</li>
+        <li>任务区内的输入框和操作按钮可使用鼠标，也可用 Tab 和 Enter 操作。F2 切换任务区其余位置的指针（部分 Mac 需按 Fn + F2）。</li>
+        <li>左箭头返回上一环节。「换题重做」从当前模式的新一轮情境构建静息开始。</li>
+        <li>实验中的输入均可留空。HC、AC、SC 每个任务可与 AI 协作一次，也可跳过。</li>
+      </ol>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="config.js?v=20261116"></script>
+    <script src="backup-questions.js?v=screen-rounds-1"></script>
+    <script src="site-access.js?v=site-access-1"></script>
+    <script src="app.js?v=bell-markers-1"></script>
+    <script src="hc.js?v=bell-markers-1"></script>
+    <script src="prompt-settings.js?v=site-access-1"></script>
+    <script src="voice.js?v=20261126-voice-visible"></script>
+  </body>
+</html>
