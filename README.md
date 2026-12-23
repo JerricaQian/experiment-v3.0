@@ -1,4 +1,4 @@
-# Fieldwork 实验工具 · 3.0 测试站
+# Fieldwork · 实验网站v3版本
 
 ## 本地运行
 
@@ -18,14 +18,14 @@
 
 ## 发布
 
-[打开 3.0 测试站](https://jerricaqian.github.io/experiment-v3.0/)
+[打开实验网站v3版本](https://jerricaqian.github.io/experiment-v3.0/)
 
 - GitHub Pages 从本仓库的 `main` 分支发布前端。
 - Cloudflare Worker 对外提供 `/api/*` 接口，原测试网址会跳转到 GitHub Pages。
 
-- 测试站 Worker 为 `design-cognition-experiment-v3`，使用独立的 D1 数据库 `design-cognition-prompts-v3`。
+- 实验网站v3版本的 Worker 为 `design-cognition-experiment-v3`，使用独立的 D1 数据库 `design-cognition-prompts-v3`。
 - Cloudflare Builds 使用独立仓库 `JerricaQian/experiment-v3.0` 的 `main` 分支，根目录为仓库根目录，部署命令为 `npx wrangler@4 deploy`。关闭其他分支的预览构建。
-- 测试站入口密码和 AI 密钥作为测试 Worker 的运行时 Secret 保存，名称分别为 `SITE_PASSWORD` 和 `OPENAI_API_KEY`。需要指定模型时，设置普通变量 `OPENAI_MODEL`。
+- 实验网站v3版本的入口密码和 AI 密钥保存在该 Worker 的运行时 Secret 中，名称分别为 `SITE_PASSWORD` 和 `OPENAI_API_KEY`。需要指定模型时，设置普通变量 `OPENAI_MODEL`。
 
 ## 验证
 
