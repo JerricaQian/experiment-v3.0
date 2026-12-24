@@ -193,8 +193,15 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
       assert.equal((await simulation.call(`${root}/ai`, identity(trial))).status, 409);
     }
     const mark = { id: crypto.randomUUID(), type: "bell_pressed", phase: "recall", timestamp: "2026-12-24T11:50:00.000+08:00" };
-    const save = { ...identity(trial), finalIdea: `正式成果 R${round.number}-${step}\n原文保留 `, recall: "秘密回顾",
+    const effort = formal ? { noAi: 1, pre: 5, post: 9 } : { noAi: 5 };
+    const save = { ...identity(trial), effort, finalIdea: `正式成果 R${round.number}-${step}\n原文保留 `, recall: "秘密回顾",
       events: [mark, mark] };
+    if (position === 0 || position === 7) {
+      for (const invalid of [undefined, {}, { ...effort, noAi: 0 }, { ...effort, noAi: 10 }, { ...effort, noAi: 2.5 },
+        formal ? { noAi: 2, pre: 5 } : { noAi: 2, pre: 5, post: 9 }]) {
+        assert.equal((await simulation.call(`${root}/save`, { ...save, effort: invalid })).status, 400);
+      }
+    }
     if (position === 13) {
       simulation.failNextArchive();
       assert.equal((await simulation.call(`${root}/save`, save)).status, 503);
@@ -203,6 +210,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
     const archived = await simulation.call(`${root}/save`, save);
     assert.equal(archived.status, 200);
     assert.ok(archived.data.completedAt);
+    assert.deepEqual(archived.data.effort, effort);
     assert.equal((await simulation.call(`${root}/save`, save)).data.completedAt, archived.data.completedAt);
     if (formal) {
       assert.equal((await simulation.call(`${root}/save`, { ...save, submissionId: "different" })).status, 409);
@@ -210,6 +218,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
   }
   const final = (await simulation.call(root)).data;
   assert.equal(final.completed, 49);
+  assert.equal(final.trials.flatMap(row => Object.values(row.effort)).length, 133);
   assert.equal(final.events.length, 49);
   assert.equal(simulation.requests.length, 21);
   assert.deepEqual(callsByMode, { C: 7, P: 7, G: 7 });
@@ -225,7 +234,7 @@ test("AI failures retain the locked submission and do not retry or fall back to 
   const root = `study/${session.id}`;
   for (let position = 0; position < 7; position++) {
     const trial = (await simulation.call(`${root}/open`, { position })).data;
-    await simulation.call(`${root}/save`, { ...identity(trial), recall: "", events: [] });
+    await simulation.call(`${root}/save`, { ...identity(trial), recall: "", effort: { noAi: 5 }, events: [] });
   }
   const current = (await simulation.call(`${root}/open`, { position: 7 })).data;
   const locked = (await simulation.call(`${root}/question`, { ...identity(current), question: "  保留原始问题  " })).data;
@@ -254,7 +263,7 @@ test("a missing or oversized prior final idea pauses the experiment before the n
   const root = `study/${session.id}`;
   for (let position = 0; position < 7; position++) {
     const trial = (await simulation.call(`${root}/open`, { position })).data;
-    assert.equal((await simulation.call(`${root}/save`, { ...identity(trial), recall: "", events: [] })).status, 200);
+    assert.equal((await simulation.call(`${root}/save`, { ...identity(trial), recall: "", effort: { noAi: 5 }, events: [] })).status, 200);
   }
   const trial = (await simulation.call(`${root}/open`, { position: 7 })).data;
   assert.equal(trial.source, "A");
@@ -279,9 +288,9 @@ test("re-entering resumes the latest run while restarting preserves the old reco
   const root = `study/${original.id}`;
   const first = (await simulation.call(`${root}/open`, { position: 0 })).data;
   const marker = { id: crypto.randomUUID(), type: "bell_pressed", phase: "recall", timestamp: "2026-12-24T12:15:00.000+08:00" };
-  assert.equal((await simulation.call(`${root}/save`, { ...identity(first), recall: "旧场次已归档", events: [marker] })).status, 200);
+  assert.equal((await simulation.call(`${root}/save`, { ...identity(first), recall: "旧场次已归档", effort: { noAi: 3 }, events: [marker] })).status, 200);
   const second = (await simulation.call(`${root}/open`, { position: 1 })).data;
-  const checkpoint = { phase: "recall", recall: "正在填写的口述", finalIdea: "", initial: "", seconds: 43,
+  const checkpoint = { phase: "recall", effort: { noAi: 7 }, recall: "正在填写的口述", finalIdea: "", initial: "", seconds: 43,
     thinkingStarted: true, aiStarted: false };
   assert.equal((await simulation.call(`${root}/log`, { ...identity(second), events: [], checkpoint })).status, 200);
   const { data: resumed } = await simulation.call("study", identityFields);

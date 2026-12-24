@@ -87,10 +87,14 @@ const preparedStudyDatabases = new WeakSet();
 export async function prepareStudySchema(db) {
   if (preparedStudyDatabases.has(db)) return;
   const tableExists = name => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").bind(name).first();
-  if (await tableExists("study_checkpoints")) {
-    preparedStudyDatabases.add(db);
-    return;
-  }
+  if (!await tableExists("study_checkpoints")) await prepareSessionTables(db, tableExists);
+  await db.prepare(`CREATE TABLE IF NOT EXISTS study_effort (
+    trial_id TEXT PRIMARY KEY REFERENCES study_trials(id), ratings TEXT NOT NULL
+  )`).run();
+  preparedStudyDatabases.add(db);
+}
+
+async function prepareSessionTables(db, tableExists) {
   const legacy = await tableExists("study_sessions");
   const upgrade = legacy ? [
     ...studyTables(db, "_next"),
@@ -118,20 +122,23 @@ export async function prepareStudySchema(db) {
     // Another Worker can finish this upgrade while this request is waiting.
     if (!await tableExists("study_checkpoints")) throw error;
   }
-  preparedStudyDatabases.add(db);
 }
 
+// Ratings stay outside the task and the previous ideas used to build model input.
+const trialsWithRatings = `SELECT study_trials.*, study_effort.ratings
+  FROM study_trials LEFT JOIN study_effort ON study_effort.trial_id = study_trials.id`;
 const nowText = () => new Date().toISOString();
 const publicTrial = row => ({
   id: row.id, position: row.position, attempt: row.attempt, roundId: row.round_id, step: row.step, source: row.source,
   task: JSON.parse(row.task), materials: JSON.parse(row.materials), submissionId: row.submission_id,
   question: row.question, aiStatus: row.ai_status, aiReply: row.ai_reply, aiError: row.ai_error, aiAt: row.ai_at,
-  finalIdea: row.final_idea, recall: row.recall, completedAt: row.completed_at
+  finalIdea: row.final_idea, recall: row.recall, effort: row.ratings ? JSON.parse(row.ratings) : null,
+  completedAt: row.completed_at
 });
 
 async function sessionView(db, session) {
   const [{ results: trials }, { results: events }, checkpoint] = await Promise.all([
-    db.prepare("SELECT * FROM study_trials WHERE session_id = ? ORDER BY position, attempt").bind(session.id).all(),
+    db.prepare(`${trialsWithRatings} WHERE session_id = ? ORDER BY position, attempt`).bind(session.id).all(),
     db.prepare("SELECT trial_id, data FROM study_events WHERE session_id = ? ORDER BY rowid").bind(session.id).all(),
     db.prepare("SELECT trial_id, data FROM study_checkpoints WHERE session_id = ?").bind(session.id).first()
   ]);
@@ -249,13 +256,23 @@ async function restartSession(db, previous, reply) {
 const checkpointPhases = new Set(["cpg-intro", "mode-intro", "stage", "resting", "question",
   "initial", "human-thinking", "ai-response", "final-idea", "recall"]);
 
-function validatedCheckpoint(checkpoint) {
+function validEffort(ratings, source, partial = false) {
+  if (!ratings || typeof ratings !== "object" || Array.isArray(ratings)) return false;
+  const expected = source === "independent" ? ["noAi"] : ["noAi", "pre", "post"];
+  const fields = Object.keys(ratings);
+  return (partial || fields.length === expected.length) && fields.every(key =>
+    expected.includes(key) && Number.isInteger(ratings[key]) && ratings[key] >= 1 && ratings[key] <= 9);
+}
+
+function validatedCheckpoint(checkpoint, source) {
   if (!checkpointPhases.has(checkpoint?.phase) ||
       !Number.isInteger(checkpoint.seconds) || checkpoint.seconds < 0 || checkpoint.seconds > 90 ||
       ![checkpoint.initial, checkpoint.finalIdea, checkpoint.recall].every(value => textWithin(value, maxInputLength))) {
     return null;
   }
+  if (checkpoint.effort !== undefined && !validEffort(checkpoint.effort, source, true)) return null;
   return { phase: checkpoint.phase, seconds: checkpoint.seconds, initial: checkpoint.initial,
+    effort: checkpoint.effort,
     finalIdea: checkpoint.finalIdea, recall: checkpoint.recall,
     thinkingStarted: Boolean(checkpoint.thinkingStarted), aiStarted: Boolean(checkpoint.aiStarted) };
 }
@@ -320,7 +337,7 @@ export async function studyRoute(request, env, ctx, protocol) {
     return opened.error ? reply({ error: opened.error }, 409) : reply(publicTrial(opened.row));
   }
 
-  const getTrial = () => db.prepare("SELECT * FROM study_trials WHERE id = ? AND session_id = ? AND position = ? AND round_id = ? AND step = ?")
+  const getTrial = () => db.prepare(`${trialsWithRatings} WHERE id = ? AND session_id = ? AND position = ? AND round_id = ? AND step = ?`)
     .bind(trialId ?? "", id, position, roundId ?? "", step ?? 0).first();
   const trial = await getTrial();
   if (!trial) return reply({ error: "场次、轮次或试次不匹配，请重新载入。" }, 409);
@@ -341,7 +358,7 @@ export async function studyRoute(request, env, ctx, protocol) {
       if (body.checkpoint === undefined) {
         if (events.length) await saveMarkers.run();
       } else {
-        const checkpoint = validatedCheckpoint(body.checkpoint);
+        const checkpoint = validatedCheckpoint(body.checkpoint, trial.source);
         if (!checkpoint) return reply({ error: "当前页面进度无法保存。" }, 400);
         const saveCheckpoint = db.prepare(`INSERT INTO study_checkpoints (session_id, trial_id, data) VALUES (?, ?, ?)
           ON CONFLICT(session_id) DO UPDATE SET trial_id = excluded.trial_id, data = excluded.data`)
@@ -361,10 +378,15 @@ export async function studyRoute(request, env, ctx, protocol) {
         (trial.source === "A" && trial.ai_status !== "answered")) {
       return reply({ error: "题目、AI 回答或最终想法尚未确认，当前任务不能归档。" }, 409);
     }
+    if (!validEffort(body.effort, trial.source)) {
+      return reply({ error: "请为每道心理努力问题选择 1 至 9 的整数评分。" }, 400);
+    }
+    const saveEffort = db.prepare("INSERT OR IGNORE INTO study_effort (trial_id, ratings) VALUES (?, ?)")
+      .bind(trial.id, JSON.stringify(body.effort));
     const finish = db.prepare(`UPDATE study_trials SET final_idea = ?, recall = ?, completed_at = ?
       WHERE id = ? AND session_id = ? AND completed_at IS NULL`)
       .bind(trial.source === "independent" ? null : body.finalIdea, body.recall, nowText(), trial.id, id);
-    await db.batch([saveMarkers, finish]);
+    await db.batch([saveMarkers, finish, saveEffort]);
     return reply(publicTrial(await getTrial()));
   }
 

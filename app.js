@@ -1,6 +1,17 @@
 "use strict";
 
 const taskSeconds = 90;
+const effortQuestions = [
+  { key: "noAi", label: "NO AI", question: "在刚才独立完成设计任务的思考过程中，你投入了多少心理努力?" },
+  { key: "pre", label: "Pre", question: "在刚才形成初步想法和准备提问的思考过程中，你投入了多少心理努力?" },
+  { key: "post", label: "Post", question: "在刚才获得回答后继续构思的过程中，你投入了多少心理努力?" }
+];
+const effortAnchors = { 1: "极低", 5: "中等", 9: "极高" };
+
+function effortItems(trial) {
+  return trial.source === "independent" ? effortQuestions.slice(0, 1) : effortQuestions;
+}
+
 const responseLimit = 1500;
 const timedPhases = new Set(["initial", "human-thinking", "ai-response", "final-idea"]);
 const phaseAnchors = {
@@ -25,7 +36,7 @@ const els = {
   promptBox: $("#promptBox"), taskCase: $("#taskCase"), roundIntro: $("#roundIntro"),
   questionBellHint: $("#questionBellHint"), modeQuestionHint: $("#modeQuestionHint"), recallBellHint: $("#recallBellHint"),
   stageView: $("#stageView"), stageTitle: $("#stageTitle"), questionView: $("#questionView"),
-  oralRecall: $("#oralRecall"), taskReview: $("#taskReview"),
+  oralRecall: $("#oralRecall"), taskReview: $("#taskReview"), effortScale: $("#effortScale"),
   initialField: $("#initialField"),
   initialInput: $("#initialInput"), humanThinking: $("#humanThinking"), initialThought: $("#initialThought"),
   finalField: $("#finalField"), finalIdea: $("#finalIdea"), timer: $("#timer"), taskTimer: $("#taskTimer"),
@@ -42,7 +53,7 @@ function createAttempt(round, questionSet) {
     questionSet,
     trials: round.sources.map(source => ({
       source, initial: "",
-      aiReply: "", aiReplyAt: "", finalIdea: "", finalIdeaAt: "", recall: "", recallAt: "",
+      aiReply: "", aiReplyAt: "", finalIdea: "", finalIdeaAt: "", recall: "", recallAt: "", effort: {},
       seconds: taskSeconds, thinkingStarted: false, finished: false, pending: false, aiError: ""
     }))
   };
@@ -164,6 +175,9 @@ function updateTaskActions() {
   els.previous.disabled = state.busy || state.phase === currentPath()[0] || trial.pending || trial.finished;
   els.next.disabled = state.busy || trial.pending || (aiPage && !trial.aiReply);
   els.bell.disabled = state.busy;
+  for (const group of els.effortScale.querySelectorAll("fieldset")) {
+    group.disabled = state.busy || trial.finished;
+  }
   const independent = currentRound().number === 0;
   els.refreshMode.classList.toggle("is-hidden", !independent);
   els.refreshMode.disabled = state.busy || state.study.noAiAttempt >= reserveQuestionSets.length || trial.finished;
@@ -175,6 +189,53 @@ function updateTaskActions() {
   const copy = currentText().instructions;
   els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? "查询 AI 请求状态" : copy.sendAi;
   els.aiFootnote.textContent = trial.aiError;
+}
+
+function renderEffortScale(trial) {
+  const items = effortItems(trial);
+  const groups = items.map(({ key, label, question }) => {
+    const field = document.createElement("fieldset");
+    field.disabled = trial.finished || state.busy;
+    const title = document.createElement("legend");
+    if (items.length > 1) {
+      const prefix = document.createElement("strong");
+      prefix.textContent = label;
+      title.append(prefix);
+    }
+    title.append(question);
+    const choices = document.createElement("div");
+    choices.className = "effort-options";
+    for (let score = 1; score <= 9; score++) {
+      const option = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = key;
+      radio.value = String(score);
+      radio.checked = trial.effort[key] === score;
+      radio.required = true;
+      const number = document.createElement("span");
+      number.textContent = String(score);
+      option.append(radio, number);
+      if (effortAnchors[score]) {
+        const caption = document.createElement("small");
+        caption.textContent = effortAnchors[score];
+        option.append(caption);
+      }
+      choices.append(option);
+    }
+    field.append(title, choices);
+    return field;
+  });
+  els.effortScale.replaceChildren(...groups);
+}
+
+function focusMissingEffort() {
+  const missing = [...els.effortScale.querySelectorAll("fieldset")]
+    .find(field => !field.querySelector("input:checked"));
+  if (!missing) return false;
+  missing.scrollIntoView({ block: "nearest" });
+  missing.querySelector("input").focus({ preventScroll: true });
+  return true;
 }
 
 function renderTask() {
@@ -216,6 +277,8 @@ function renderTask() {
   els.stageView.classList.toggle("is-hidden", phase !== "stage");
   els.questionView.classList.toggle("is-hidden", phase !== "question");
   els.oralRecall.classList.toggle("is-hidden", !recallPage);
+  els.effortScale.classList.toggle("is-hidden", !recallPage);
+  if (recallPage) renderEffortScale(trial);
   els.taskTimer.classList.toggle("is-concealed", !isTimedPhase(phase) || aiPage);
   els.aiCard.classList.toggle("is-hidden", !aiPage);
   els.initialField.classList.toggle("is-hidden", !initialPage);
@@ -310,6 +373,10 @@ async function advanceTask() {
     els.finalIdea.focus();
     return;
   }
+  if ((phase === "final-idea" || phase === "recall") && !trial.finished && focusMissingEffort()) {
+    toast("请完成心理努力评分后再进入下一项。");
+    return;
+  }
   const next = nextPhase();
   if (next) {
     if (phase === "initial" && !trial.record.submissionId) {
@@ -333,7 +400,7 @@ async function advanceTask() {
       }
       if (!anchors.has("trial_completed")) logAnchor("trial_completed");
       const record = await studyAction("save", { ...trialData(trial), finalIdea: trial.finalIdea,
-        recall: trial.recall, events: eventsForTrial(trial) });
+        recall: trial.recall, effort: trial.effort, events: eventsForTrial(trial) });
       updateTrial(trial, record);
     }
     const nextPosition = positionOfTrial() + 1;
@@ -591,7 +658,11 @@ function exportData() {
           if (trial.source === "A") lines.push("【AI 回答】", trial.aiReplyAt, trial.aiReply, trial.aiError);
           lines.push("【最终想法】", trial.finalIdea);
         }
-        lines.push("【口述回顾】", trial.recall, `归档时间：${record.completedAt ?? ""}`);
+        lines.push("【口述回顾】", trial.recall, "【心理努力评分】1-极低，5-中等，9-极高");
+        for (const item of effortItems(trial)) {
+          lines.push(`${item.label}：${trial.effort[item.key] ?? "未记录"}`);
+        }
+        lines.push(`归档时间：${record.completedAt ?? ""}`);
       }
     });
   }
@@ -635,6 +706,13 @@ els.taskReview.addEventListener("input", () => {
   state.hasUnexportedRecords = true;
   rememberStudy();
 });
+els.effortScale.addEventListener("change", event => {
+  const trial = currentTrial();
+  if (!event.target.matches("input[type=radio]") || trial.finished || state.busy) return;
+  trial.effort[event.target.name] = Number(event.target.value);
+  state.hasUnexportedRecords = true;
+  rememberStudy();
+});
 $("#headerExport").addEventListener("click", exportData);
 $("#completionExport").addEventListener("click", exportData);
 $("#returnHome").addEventListener("click", leaveStudy);
@@ -670,7 +748,7 @@ window.addEventListener("online", () => {
 
 function blocksTaskPointer(target) {
   return els.taskContent.classList.contains("pointer-hidden") &&
-    els.taskContent.contains(target) && !target.closest(".voice-field, textarea, label[for], .input-action");
+    els.taskContent.contains(target) && !target.closest(".voice-field, textarea, label[for], .input-action, .effort-scale");
 }
 document.addEventListener("click", event => {
   const mouseClick = event.detail > 0 && event.pointerType !== "touch";
@@ -702,7 +780,10 @@ document.addEventListener("keydown", event => {
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || els.helpDialog.open || els.exitDialog.open) return;
   const target = event.target;
   if (event.key === "Enter") {
-    if (enterFields.has(target) && !target.readOnly) {
+    if (els.effortScale.contains(target)) {
+      event.preventDefault();
+      if (!event.repeat) els.next.click();
+    } else if (enterFields.has(target) && !target.readOnly) {
       event.preventDefault();
       if (!event.repeat) {
         if (target === els.finalIdea && els.finalIdea.value.trim()) els.taskReview.focus();

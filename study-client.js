@@ -35,6 +35,7 @@ function updateTrial(trial, record) {
   trial.finished = Boolean(record.completedAt);
   if (record.finalIdea !== null) trial.finalIdea = record.finalIdea;
   if (record.recall !== null) trial.recall = record.recall;
+  if (record.effort) trial.effort = record.effort;
 }
 
 function readStudyCheckpoint() {
@@ -49,7 +50,7 @@ function captureStudyCheckpoint(active) {
   const trial = currentTrial();
   return {
     id: state.study.id, active, trialId: trial.record.id, phase: state.phase,
-    initial: trial.initial, finalIdea: trial.finalIdea, recall: trial.recall,
+    initial: trial.initial, finalIdea: trial.finalIdea, recall: trial.recall, effort: trial.effort,
     seconds: trial.seconds, thinkingStarted: trial.thinkingStarted, aiStarted: trial.pending || trial.recovering,
     events: state.anchors.filter(event => event.trialId === trial.record.id)
   };
@@ -104,6 +105,7 @@ function restoreTrialPage(checkpoint) {
     if (!record.submissionId) trial.initial = checkpoint.initial;
     if (record.finalIdea === null) trial.finalIdea = checkpoint.finalIdea;
     if (record.recall === null) trial.recall = checkpoint.recall;
+    if (!trial.finished && checkpoint.effort) trial.effort = { ...checkpoint.effort };
     trial.seconds = checkpoint.seconds;
     trial.thinkingStarted = checkpoint.thinkingStarted;
     trial.recovering = Boolean(checkpoint.aiStarted && record.aiStatus === "unused");
