@@ -153,8 +153,14 @@ const trialsWithRatings = `SELECT study_trials.*, study_effort.ratings,
   LEFT JOIN study_pre ON study_pre.trial_id = study_trials.id
   LEFT JOIN study_human_answers ON study_human_answers.trial_id = study_trials.id`;
 const nowText = () => new Date().toISOString();
+// Formal trials have a fixed protocol order even when published stage titles change.
+function requiresSatisfaction(trial) {
+  return trial.source === "A" && trial.step === 6;
+}
+
 const publicTrial = row => ({
   id: row.id, position: row.position, attempt: row.attempt, roundId: row.round_id, step: row.step, source: row.source,
+  requiresSatisfaction: requiresSatisfaction(row),
   task: JSON.parse(row.task), materials: JSON.parse(row.materials), submissionId: row.submission_id,
   humanAnswer: row.human_answer ?? null, humanAt: row.human_at ?? null,
   question: row.question, aiStatus: row.ai_status, aiReply: row.ai_reply, aiError: row.ai_error, aiAt: row.ai_at,
@@ -295,19 +301,21 @@ async function restartSession(db, previous, copy, reply) {
 const checkpointPhases = new Set(["cpg-intro", "mode-intro", "stage", "resting", "question",
   "initial", "human-thinking", "human-reflection", "ai-response", "final-idea", "recall"]);
 
-function validRating(score) {
-  return Number.isInteger(score) && score >= 1 && score <= 9;
+function validRating(score, maximum = 9) {
+  return Number.isInteger(score) && score >= 1 && score <= maximum;
 }
 
-function validEffort(ratings, source, partial = false) {
+function validEffort(ratings, trial, partial = false) {
   if (!ratings || typeof ratings !== "object" || Array.isArray(ratings)) return false;
-  const expected = source === "independent" ? ["noAi"] : partial ? ["pre", "post"] : ["post"];
+  const expected = trial.source === "independent" ? ["noAi"] : partial ? ["pre", "post"] : ["post"];
+  if (requiresSatisfaction(trial)) expected.push("satisfaction");
   const fields = Object.keys(ratings);
   return (partial || fields.length === expected.length) && fields.every(key =>
-    expected.includes(key) && validRating(ratings[key]));
+    expected.includes(key) && validRating(ratings[key], key === "satisfaction" ? 7 : 9));
 }
 
-function validatedCheckpoint(checkpoint, source) {
+function validatedCheckpoint(checkpoint, trial) {
+  const { source } = trial;
   if (!checkpointPhases.has(checkpoint?.phase) ||
       !Number.isInteger(checkpoint.seconds) || checkpoint.seconds < 0 || checkpoint.seconds > 90 ||
       ![checkpoint.initial, checkpoint.finalIdea, checkpoint.recall].every(value => textWithin(value, maxInputLength))) {
@@ -315,7 +323,7 @@ function validatedCheckpoint(checkpoint, source) {
   }
   if (source === "H" && !textWithin(checkpoint.humanAnswer ?? "", maxInputLength)) return null;
   if (!textWithin(checkpoint.preRecall ?? "", maxInputLength)) return null;
-  if (checkpoint.effort !== undefined && !validEffort(checkpoint.effort, source, true)) return null;
+  if (checkpoint.effort !== undefined && !validEffort(checkpoint.effort, trial, true)) return null;
   return { phase: checkpoint.phase, seconds: checkpoint.seconds, initial: checkpoint.initial,
     ...(source === "H" ? { humanAnswer: checkpoint.humanAnswer ?? "" } : {}),
     effort: checkpoint.effort, preRecall: checkpoint.preRecall ?? "",
@@ -407,7 +415,7 @@ export async function studyRoute(request, env, ctx, protocol) {
       if (body.checkpoint === undefined) {
         if (events.length) await saveMarkers.run();
       } else {
-        const checkpoint = validatedCheckpoint(body.checkpoint, trial.source);
+        const checkpoint = validatedCheckpoint(body.checkpoint, trial);
         if (!checkpoint) return reply({ error: "当前页面进度无法保存。" }, 400);
         const saveCheckpoint = db.prepare(`INSERT INTO study_checkpoints (session_id, trial_id, data) VALUES (?, ?, ?)
           ON CONFLICT(session_id) DO UPDATE SET trial_id = excluded.trial_id, data = excluded.data`)
@@ -427,7 +435,10 @@ export async function studyRoute(request, env, ctx, protocol) {
         (trial.source === "A" && trial.ai_status !== "answered")) {
       return reply({ error: "题目、AI 回答或最终想法尚未确认，当前任务不能归档。" }, 409);
     }
-    if (!validEffort(body.effort, trial.source)) {
+    if (requiresSatisfaction(trial) && !validRating(body.effort?.satisfaction, 7)) {
+      return reply({ error: "请为反思任务选择 1 至 7 的满意度评分。" }, 400);
+    }
+    if (!validEffort(body.effort, trial)) {
       return reply({ error: "请为每道心理努力问题选择 1 至 9 的整数评分。" }, 400);
     }
     const saveEffort = db.prepare("INSERT OR IGNORE INTO study_effort (trial_id, ratings) VALUES (?, ?)")

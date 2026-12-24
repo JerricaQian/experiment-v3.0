@@ -8,6 +8,8 @@ const effortQuestions = [
 ];
 const effortAnchors = { 1: "极低", 5: "中等", 9: "极高" };
 
+const satisfactionAnchors = { 1: "非常不满意", 4: "一般", 7: "非常满意" };
+
 const responseLimit = 1500;
 const timedPhases = new Set(["initial", "human-reflection", "ai-response", "final-idea"]);
 const phaseAnchors = {
@@ -186,17 +188,33 @@ function updateTaskActions() {
   els.sendAi.disabled = reflection || trial.pending || answered || failed;
   els.sendAi.classList.toggle("is-hidden", answered || failed);
   els.aiActions.classList.toggle("is-hidden", reflection);
-  els.aiInstruction.classList.toggle("is-hidden", reflection || !answered);
-  els.responseBellHint.classList.toggle("is-hidden", !reflection && !answered);
+  for (const hint of [els.aiInstruction, els.responseBellHint]) {
+    hint.classList.toggle("is-hidden", !reflection && !answered);
+  }
   const copy = currentText().instructions;
   els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? copy.retryAi : copy.sendAi;
   els.aiFootnote.textContent = trial.aiError;
 }
 
+function satisfactionQuestion(mode) {
+  return currentText().instructions[`satisfaction${mode}`];
+}
+
 function renderEffortScale(trial) {
   const keyForPage = trial.source === "independent" ? "noAi" : state.phase === "initial" ? "pre" : "post";
-  const { key, label, question } = effortQuestions.find(item => item.key === keyForPage);
+  const effort = effortQuestions.find(item => item.key === keyForPage);
+  const groups = [ratingField(trial, effort, 9, effortAnchors)];
+  if (effort.key === "post" && trial.record.requiresSatisfaction) {
+    groups.push(ratingField(trial, {
+      key: "satisfaction", label: "满意度", question: satisfactionQuestion(currentRound().mode)
+    }, 7, satisfactionAnchors));
+  }
+  els.effortScale.replaceChildren(...groups);
+}
+
+function ratingField(trial, { key, label, question }, maximum, anchors) {
   const field = document.createElement("fieldset");
+  field.dataset.rating = key;
   field.disabled = trial.finished || state.busy;
   const title = document.createElement("legend");
   if (trial.source !== "independent") {
@@ -207,7 +225,7 @@ function renderEffortScale(trial) {
   title.append(question);
   const choices = document.createElement("div");
   choices.className = "effort-options";
-  for (let score = 1; score <= 9; score++) {
+  for (let score = 1; score <= maximum; score++) {
     const option = document.createElement("label");
     const radio = document.createElement("input");
     radio.type = "radio";
@@ -219,22 +237,29 @@ function renderEffortScale(trial) {
     const number = document.createElement("span");
     number.textContent = String(score);
     option.append(radio, number);
-    if (effortAnchors[score]) {
+    if (anchors[score]) {
       const caption = document.createElement("small");
-      caption.textContent = effortAnchors[score];
+      caption.textContent = anchors[score];
       option.append(caption);
     }
     choices.append(option);
   }
   field.append(title, choices);
-  els.effortScale.replaceChildren(field);
+  return field;
+}
+
+function missingRating() {
+  return [...els.effortScale.querySelectorAll("fieldset")].find(group =>
+    !group.disabled && !group.querySelector("input:checked"));
 }
 
 function focusMissingEffort() {
-  const missing = els.effortScale.querySelector("fieldset");
-  if (!missing || missing.querySelector("input:checked")) return false;
+  const missing = missingRating();
+  if (!missing) return false;
   missing.scrollIntoView({ block: "nearest" });
   missing.querySelector("input").focus({ preventScroll: true });
+  const maximum = missing.querySelectorAll("input").length;
+  toast(`请按数字键 1–${maximum} 或点击量表评分。`);
   return true;
 }
 
@@ -252,6 +277,7 @@ function renderTask() {
   const prePage = initialPage && (!trial.record.submissionId || trial.record.preRecall != null);
   const recallPage = prePage || finalPage || phase === "recall";
   els.taskStimulus.classList.toggle("cpg-writing", prePage || finalPage);
+  els.taskStimulus.classList.toggle("with-satisfaction", finalPage && trial.record.requiresSatisfaction);
   const copy = currentText().instructions;
   const modeIntro = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
   const questionHint = round.mode === "no-ai" ? "" : copy[`questionHint${round.mode}`] ?? modeIntro;
@@ -296,8 +322,9 @@ function renderTask() {
   els.taskReview.disabled = !recallPage || trial.finished || (prePage && Boolean(trial.record.submissionId));
   els.taskReview.value = prePage ? trial.preRecall : trial.recall;
   if (responsePage) {
-    els.responseTitle.textContent = reflection ? copy.humanReflectionTitle : copy.aiTitle;
-    els.responseText.textContent = reflection ? (trial.record.humanAnswer || trial.initial) : trial.aiReply;
+    els.responseTitle.textContent = reflection ? copy.humanResponseTitle : copy.aiTitle;
+    els.aiInstruction.textContent = reflection ? copy.humanReflectionTitle : copy.aiInstruction;
+    els.responseText.textContent = reflection ? trial.record.question : trial.aiReply;
     els.responseBellHint.textContent = copy.aiBellHint;
   } else {
     els.responseText.textContent = "";
@@ -386,10 +413,7 @@ async function advanceTask() {
     return;
   }
   const needsPre = phase === "initial" && !trial.record.submissionId;
-  if ((needsPre || phase === "final-idea" || phase === "recall") && !trial.finished && focusMissingEffort()) {
-    toast("请按数字键 1–9 或点击量表评分。");
-    return;
-  }
+  if ((needsPre || phase === "final-idea" || phase === "recall") && !trial.finished && focusMissingEffort()) return;
   const next = nextPhase();
   if (next) {
     if (needsPre) {
@@ -416,7 +440,9 @@ async function advanceTask() {
       }
       if (!anchors.has("trial_completed")) logAnchor("trial_completed");
       const record = await studyAction("save", { ...trialData(trial), finalIdea: trial.finalIdea,
-        recall: trial.recall, effort: phase === "final-idea" ? { post: trial.effort.post } : { noAi: trial.effort.noAi },
+        recall: trial.recall, effort: phase === "final-idea"
+          ? { post: trial.effort.post, satisfaction: trial.effort.satisfaction }
+          : { noAi: trial.effort.noAi },
         events: eventsForTrial(trial) });
       updateTrial(trial, record);
     }
@@ -525,9 +551,8 @@ async function enterStudy(data, checkpoint) {
   $("#headerExport").disabled = !state.anchors.length;
   state.hasUnexportedRecords = Boolean(state.anchors.length);
   const copy = currentText().instructions;
-  for (const id of ["aiInstruction", "initialBellHint", "finalBellHint"]) {
-    document.getElementById(id).textContent = copy[id];
-  }
+  $("#initialBellHint").textContent = copy.initialBellHint;
+  $("#finalBellHint").textContent = copy.finalBellHint;
 
   $("#initialTitle").textContent = copy.preInstruction;
   $("#assignmentHint").textContent = copy.assignmentHint;
@@ -685,6 +710,10 @@ function exportData() {
         lines.push(round.number ? "【Post · 继续构思口述】" : "【口述回顾】", trial.recall, "【心理努力评分】1-极低，5-中等，9-极高");
         if (round.number) {
           lines.push(`Post：${trial.effort.post ?? "未记录"}`);
+          if (record.requiresSatisfaction) {
+            lines.push("【反思 · 满意度】1-非常不满意，4-一般，7-非常满意",
+              satisfactionQuestion(round.mode), `满意度：${trial.effort.satisfaction ?? "未记录"}`);
+          }
           if (trial.effort.noAi != null) lines.push(`NO AI（旧版）：${trial.effort.noAi}`);
         } else {
           lines.push(`NO AI：${trial.effort.noAi ?? "未记录"}`);
@@ -809,7 +838,9 @@ document.addEventListener("keydown", event => {
   const target = event.target;
   if (/^[1-9]$/.test(event.key) && !els.effortScale.classList.contains("is-hidden") &&
       !target.closest("textarea, select, [contenteditable], input:not([type=radio])")) {
-    const option = els.effortScale.querySelector(`input[value="${event.key}"]:enabled`);
+    const group = els.effortScale.contains(target) ? target.closest("fieldset") : null;
+    const scale = group ?? missingRating() ?? els.effortScale.querySelector("fieldset");
+    const option = scale?.querySelector(`input[value="${event.key}"]:enabled`);
     if (!option) return;
     event.preventDefault();
     if (!event.repeat) {
@@ -821,7 +852,13 @@ document.addEventListener("keydown", event => {
   if (event.key === "Enter") {
     if (els.effortScale.contains(target)) {
       event.preventDefault();
-      if (!event.repeat) els.next.click();
+      if (event.repeat) return;
+      const following = target.closest("fieldset")?.nextElementSibling;
+      if (following && !following.disabled && !following.querySelector("input:checked")) {
+        following.querySelector("input").focus();
+      } else {
+        els.next.click();
+      }
     } else if (enterFields.has(target) && !target.readOnly) {
       event.preventDefault();
       if (!event.repeat) {

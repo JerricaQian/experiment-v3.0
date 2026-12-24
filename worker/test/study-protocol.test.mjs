@@ -217,9 +217,26 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
       assert.equal((await simulation.call(`${root}/ai`, identity(trial))).status, 409);
     }
     const mark = { id: crypto.randomUUID(), type: "bell_pressed", phase: "recall", timestamp: "2026-12-24T11:50:00.000+08:00" };
+    const ratePartner = formal && step === 6 && trial.source === "A";
+    assert.equal(trial.requiresSatisfaction, ratePartner);
     const effort = formal ? { post: 9 } : { noAi: 5 };
+    if (ratePartner) {
+      effort.satisfaction = 7;
+      const checkpoint = { phase: "final-idea", initial: question, finalIdea: "", recall: "", seconds: 40,
+        effort: { pre: 5, post: 9, satisfaction: 4 } };
+      const draft = { ...identity(trial), events: [], checkpoint };
+      assert.equal((await simulation.call(`${root}/log`, draft)).status, 200);
+      assert.deepEqual((await simulation.call(root)).data.checkpoint.effort, checkpoint.effort);
+    }
     const save = { ...identity(trial), effort, finalIdea: `正式成果 R${round.number}-${step}\n原文保留 `, recall: "秘密回顾",
       events: [mark, mark] };
+    if (ratePartner) {
+      for (const satisfaction of [undefined, 0, 8, 2.5, "5"]) {
+        assert.equal((await simulation.call(`${root}/save`, { ...save, effort: { post: 9, satisfaction } })).status, 400);
+      }
+    } else {
+      assert.equal((await simulation.call(`${root}/save`, { ...save, effort: { ...effort, satisfaction: 4 } })).status, 400);
+    }
     if (position === 0 || position === 7) {
       for (const invalid of [undefined, {}, { ...effort, noAi: 0 }, { ...effort, noAi: 10 }, { ...effort, noAi: 2.5 },
         formal ? { noAi: 2, pre: 5 } : { noAi: 2, pre: 5, post: 9 }]) {
@@ -235,7 +252,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
     assert.equal(archived.status, 200);
     assert.ok(archived.data.completedAt);
     assert.equal(archived.data.humanAnswer, legacyH ? human.humanAnswer : null);
-    assert.deepEqual(archived.data.effort, formal ? { pre: 5, post: 9 } : effort);
+    assert.deepEqual(archived.data.effort, formal ? { pre: 5, ...effort } : effort);
     if (formal) assert.equal(archived.data.preRecall, "初步构思口述");
     assert.equal((await simulation.call(`${root}/save`, save)).data.completedAt, archived.data.completedAt);
     if (formal) {
@@ -245,7 +262,9 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
   const final = (await simulation.call(root)).data;
   assert.equal(final.completed, 49);
   assert.equal(final.trials.filter(row => row.humanAnswer).length, 1);
-  assert.equal(final.trials.flatMap(row => Object.values(row.effort)).length, 91);
+  assert.equal(final.trials.flatMap(row => Object.values(row.effort)).length, 94);
+  const rated = final.trials.filter(row => row.effort.satisfaction != null);
+  assert.deepEqual(rated.map(row => session.rounds[Math.floor(row.position / 7)].mode).sort(), ["C", "G", "P"]);
   assert.equal(final.events.length, 49);
   assert.equal(simulation.requests.length, 21);
   assert.deepEqual(callsByMode, { C: 7, P: 7, G: 7 });
