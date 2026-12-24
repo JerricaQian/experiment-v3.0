@@ -248,7 +248,8 @@ function renderTask() {
   const recallPage = prePage || finalPage || phase === "recall";
   els.taskStimulus.classList.toggle("cpg-writing", prePage || finalPage);
   const copy = currentText().instructions;
-  const modeHint = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
+  const modeIntro = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
+  const questionHint = round.mode === "no-ai" ? "" : copy[`questionHint${round.mode}`] ?? modeIntro;
   const introPage = phase === "mode-intro" || phase === "cpg-intro";
   const label = phase === "cpg-intro" ? "CPG" : modeLabel(round.mode);
   els.workspaceTitle.textContent = label;
@@ -261,11 +262,11 @@ function renderTask() {
   els.taskCase.classList.toggle("is-hidden", !question.caseText);
   els.promptBox.classList.toggle("case-prompt", Boolean(question.caseText));
   els.questionBellHint.textContent = copy.questionBellHint;
-  els.modeQuestionHint.textContent = plainIntro(modeHint);
-  els.modeQuestionHint.classList.toggle("is-hidden", !modeHint);
+  els.modeQuestionHint.textContent = plainIntro(questionHint);
+  els.modeQuestionHint.classList.toggle("is-hidden", !questionHint);
   els.recallBellHint.textContent = copy.recallBellHint;
   $("#recallTitle").textContent = finalPage || prePage ? copy.cpgRecallTitle : copy.recallTitle;
-  if (introPage) renderIntro(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeHint || copy.noAiIntro);
+  if (introPage) renderIntro(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeIntro || copy.noAiIntro);
   els.roundIntro.classList.toggle("is-hidden", !introPage);
   const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
     initial: "initialTitle", "human-thinking": "humanTitle", "ai-response": "aiTitle",

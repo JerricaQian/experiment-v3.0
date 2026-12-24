@@ -1,5 +1,5 @@
 import defaultTaskContent from "../../task-content.json" with { type: "json" };
-import { prepareStudySchema, studyRoute } from "./study-protocol.js";
+import { prepareStudySchema, studyRoute, taskInstructions } from "./study-protocol.js";
 
 const legacyPrompts = {
   HC: { role: "你是设计认知实验中的人组织协同助手。请按照参与者指定的当前认知任务提供具体分析、信息、关系或判断依据。不得主动改变下一步认知任务，不得代替参与者完成整个设计活动。输出应帮助参与者继续思考和整合。", format: "" },
@@ -72,6 +72,7 @@ const DEFAULT_OPENAI_MODEL = "gpt-6.2-sol";
 const ADMIN_PREFIX = "/api/prompt-settings";
 const ACCESS_PATH = "/api/site-access";
 const TASK_CONTENT_PATH = "/api/task-content";
+const DRAFT_PATH = `${TASK_CONTENT_PATH}/draft`;
 const ACCESS_LIFETIME = 24 * 60 * 60;
 const LOGIN_WINDOW = 15 * 60;
 const LOGIN_LIMIT = 8;
@@ -123,6 +124,9 @@ async function prepareDatabase(db) {
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS prompt_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, prompts TEXT NOT NULL, published_at TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS task_content_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, published_at TEXT NOT NULL)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS task_content_drafts (
+      base_version INTEGER PRIMARY KEY, revision INTEGER NOT NULL, content TEXT, saved_at TEXT NOT NULL
+    )`),
     db.prepare("INSERT OR IGNORE INTO task_content_versions (version, content, published_at) VALUES (1, ?, ?)")
       .bind(JSON.stringify(defaultTaskContent), new Date().toISOString()),
     db.prepare("CREATE TABLE IF NOT EXISTS prompt_sessions (id TEXT PRIMARY KEY, version INTEGER NOT NULL REFERENCES prompt_versions(version))"),
@@ -300,7 +304,7 @@ function validateTaskContent(content, fallbackInstructions) {
 
 function taskContentRelease(row) {
   const content = JSON.parse(row.content);
-  content.instructions = { ...defaultTaskContent.instructions, ...content.instructions };
+  content.instructions = taskInstructions(content.instructions);
   return { version: row.version, content, publishedAt: row.published_at };
 }
 
@@ -313,23 +317,52 @@ async function taskContentRoute(request, pathname, db, origin) {
   if (pathname === TASK_CONTENT_PATH && request.method === "GET") {
     return json(await latestTaskContent(db), 200, origin);
   }
-  if (pathname === `${TASK_CONTENT_PATH}/publish` && request.method === "POST") {
+  if (pathname === DRAFT_PATH && request.method === "GET") {
+    const release = await latestTaskContent(db);
+    const draft = await db.prepare("SELECT revision, content, saved_at FROM task_content_drafts WHERE base_version = ?")
+      .bind(release.version).first();
+    return json({ ...release, revision: draft?.revision ?? 0,
+      draft: draft?.content ? { content: JSON.parse(draft.content), savedAt: draft.saved_at } : null }, 200, origin);
+  }
+  if ((pathname === DRAFT_PATH || pathname === `${TASK_CONTENT_PATH}/publish`) && request.method === "POST") {
     const body = await request.json().catch(() => null);
     if (!Number.isSafeInteger(body?.baseVersion) || body.baseVersion < 1) {
       return json({ error: "文案版本无效，请重新打开编辑器。" }, 400, origin);
     }
     const current = await latestTaskContent(db);
-    const conflict = { error: "已有新版文案发布。请保存当前草稿，并与新版核对后再发布。" };
+    const conflict = { error: "已有新版发布或共享草稿已更新。请保留自己的修改，重新打开「题目与引导语」核对最新内容。" };
     if (body.baseVersion !== current.version) return json(conflict, 409, origin);
-    const validated = validateTaskContent(body.content, current.content.instructions);
+    // The separate introduction editor only publishes the current release.
+    // It must not replace an active draft, including one saved after it opened.
+    const revision = body.revision ?? 0;
+    if ((pathname === DRAFT_PATH && body.revision == null) || !Number.isSafeInteger(revision) || revision < 0) return json({ error: "草稿版本无效。" }, 400, origin);
+    const discard = pathname === DRAFT_PATH && body.discard === true;
+    if (!discard && (!body.content || typeof body.content !== "object")) return json({ error: "缺少文案内容。" }, 400, origin);
+    const validated = discard ? { content: null } : validateTaskContent(body.content, current.content.instructions);
     if (validated.error) return json({ error: validated.error }, 400, origin);
+    const savedAt = new Date().toISOString();
+    // Check both versions in the write so concurrent editors cannot overwrite one another.
+    const draftFilter = body.revision == null ? " AND content IS NOT NULL" : "";
+    const guard = `(SELECT MAX(version) FROM task_content_versions) = ?
+      AND COALESCE((SELECT revision FROM task_content_drafts WHERE base_version = ?${draftFilter}), 0) = ?`;
+    if (pathname === DRAFT_PATH) {
+      const saved = await db.prepare(`INSERT INTO task_content_drafts (base_version, revision, content, saved_at)
+        SELECT ?, ?, ?, ? WHERE ${guard}
+        ON CONFLICT(base_version) DO UPDATE SET revision = excluded.revision, content = excluded.content, saved_at = excluded.saved_at
+        RETURNING revision, saved_at`)
+        .bind(body.baseVersion, revision + 1, discard ? null : JSON.stringify(validated.content),
+          savedAt, body.baseVersion, body.baseVersion, revision).first();
+      return saved ? json({ revision: saved.revision, savedAt: saved.saved_at }, 200, origin) : json(conflict, 409, origin);
+    }
     const row = await db.prepare(`INSERT INTO task_content_versions (content, published_at)
-      SELECT ?, ? WHERE (SELECT MAX(version) FROM task_content_versions) = ?
+      SELECT ?, ? WHERE ${guard}
       RETURNING version, content, published_at`)
-      .bind(JSON.stringify(validated.content), new Date().toISOString(), body.baseVersion).first();
+      .bind(JSON.stringify(validated.content), savedAt, body.baseVersion, body.baseVersion, revision).first();
     return row
       ? json(taskContentRelease(row), 201, origin)
-      : json(conflict, 409, origin);
+      : json(body.revision == null
+        ? { error: "已有共享草稿或发布版更新。请到「题目与引导语」的「模式介绍」中核对后一起发布。" }
+        : conflict, 409, origin);
   }
   return json({ error: "Not found" }, 404, origin);
 }
@@ -346,7 +379,7 @@ export default {
     try {
       if (pathname !== ACCESS_PATH && pathname !== "/api/prompt-session" && pathname !== "/api/ai" &&
           pathname !== ADMIN_PREFIX && !pathname.startsWith(`${ADMIN_PREFIX}/`) &&
-          pathname !== TASK_CONTENT_PATH && pathname !== `${TASK_CONTENT_PATH}/publish` &&
+          pathname !== DRAFT_PATH && pathname !== TASK_CONTENT_PATH && pathname !== `${TASK_CONTENT_PATH}/publish` &&
           !studyPath) {
         return json({ error: "Not found" }, 404, origin);
       }
@@ -368,7 +401,7 @@ export default {
       if (pathname === ADMIN_PREFIX || pathname.startsWith(`${ADMIN_PREFIX}/`)) {
         return await promptSettingsRoute(request, pathname, env, origin, usesCpg ? cpgPrompts : legacyPrompts);
       }
-      if (pathname === TASK_CONTENT_PATH || pathname === `${TASK_CONTENT_PATH}/publish`) {
+      if (pathname === DRAFT_PATH || pathname === TASK_CONTENT_PATH || pathname === `${TASK_CONTENT_PATH}/publish`) {
         return await taskContentRoute(request, pathname, db, origin);
       }
       if (request.method === "POST" && pathname === "/api/prompt-session") {

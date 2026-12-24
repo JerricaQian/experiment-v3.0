@@ -262,6 +262,20 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .content-selects, .content-name-fields { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .content-selects select { background: var(--white); border: 1px solid var(--black); border-radius: var(--r-sm); display: block; font: inherit; margin-top: 4px; min-height: 44px; padding: 6px 10px; width: 100%; }
 .content-name-fields input { display: block; font-weight: 400; margin: 4px 0 8px; }
+#taskContentDialog { width: min(840px, calc(100vw - 32px)); max-width: none; }
+#taskContentDialog .prompt-editor-bar { margin-bottom: 0; }
+#taskContentDialog .prompt-editor-actions.is-hidden { display: none; }
+#taskContentDialog .button { min-height: 38px; padding-inline: 12px; }
+#contentTabs { margin-block: 18px; }
+#contentFields .field-hint { margin: 8px 0 16px; font-size: 16px; }
+#contentFields :is(input, textarea) { font-weight: 400; margin-top: 6px; }
+#contentFields :read-only:is(input, textarea) { background: var(--soft); }
+#contentCopy .content-selects { grid-template-columns: 1fr; }
+#contentInstructions .intro-preview { padding: 14px; background: var(--soft); white-space: pre-wrap; }
+#taskContentStatus:not(:empty) { position: sticky; bottom: 0; padding: 8px; background: var(--soft); }
+@media (max-width: 600px) {
+  #contentFields :is(.content-selects, .content-name-fields) { grid-template-columns: 1fr; }
+}
 .prompt-test { border-block: 1px solid var(--line); margin-top: var(--space-4); padding: var(--space-3) 0; }
 .prompt-test summary { cursor: pointer; font-weight: 600; }
 .prompt-test label { margin-top: var(--space-3); }

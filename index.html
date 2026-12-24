@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=compact-schedule-1" />
+    <link rel="stylesheet" href="styles.css?v=shared-copy-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -222,7 +222,7 @@
           <label for="introSettingsText">介绍文字</label>
           <textarea id="introSettingsText" rows="6" maxlength="400" aria-describedby="introSettingsHint"></textarea>
           <button class="button button-secondary" id="introBold" type="button">加粗／取消加粗</button>
-          <p class="field-hint" id="introSettingsHint">选中文字后点击加粗。发布后，新开始的实验会显示更新后的介绍。</p>
+          <p class="field-hint" id="introSettingsHint">题目页提示请在「题目与引导语」单独修改。选中文字后点击加粗。发布后，新开始的实验会显示更新后的介绍。</p>
           <div class="intro-preview" id="introPreview" aria-label="介绍预览"></div>
           <div class="prompt-editor-actions">
             <button class="button button-primary" id="introPublish" type="button">发布模式介绍</button>
@@ -234,39 +234,55 @@
 
     <dialog class="prompt-settings" id="taskContentDialog" aria-labelledby="taskContentTitle">
       <div class="dialog-header">
-        <h2 id="taskContentTitle">题目与引导语</h2>
+        <h2 id="taskContentTitle">题目与引导语设置</h2>
         <button class="icon-button" id="closeTaskContent" type="button" aria-label="关闭题目与引导语">×</button>
       </div>
       <fieldset class="prompt-editor is-hidden" id="taskContentEditor">
         <legend class="sr-only">编辑实验文案</legend>
         <div class="prompt-editor-bar">
-          <div class="prompt-mode-tabs" id="contentTabs" role="group" aria-label="编辑内容">
-            <button class="button button-secondary" data-content-page="questions" type="button" aria-pressed="true">题目与案例</button>
-            <button class="button button-secondary" data-content-page="copy" type="button" aria-pressed="false">阶段名与引导语</button>
-          </div>
-          <span class="muted" id="taskContentVersion"></span>
+          <strong id="taskContentVersion" aria-live="polite"></strong>
+          <button class="button button-secondary" id="contentCompare" type="button">查看已发布版</button>
         </div>
-        <div id="contentQuestions">
-          <div class="content-selects">
-            <label for="contentSet">题组<select id="contentSet"></select></label>
-            <label for="contentStage">阶段<select id="contentStage"></select></label>
-          </div>
-          <label for="contentPrompt">题干</label>
-          <textarea id="contentPrompt" rows="4" maxlength="2000"></textarea>
-          <div class="is-hidden" id="contentCaseField">
-            <label for="contentCase">案例</label>
-            <textarea id="contentCase" rows="9" maxlength="9000"></textarea>
-          </div>
+        <p class="field-hint">保存共享草稿后，其他编辑者重新打开这里就能看到。发布后，新场次和「重新开始」使用新版，「继续上次进度」沿用原版。</p>
+        <div class="prompt-mode-tabs" id="contentTabs" role="group" aria-label="编辑内容">
+          <button class="button button-secondary" data-content-page="questions" type="button" aria-pressed="true">题目与案例</button>
+          <button class="button button-secondary" data-content-page="stages" type="button">阶段名称</button>
+          <button class="button button-secondary" data-content-page="intros" type="button">模式介绍</button>
+          <button class="button button-secondary" data-content-page="hints" type="button">题目页提示</button>
+          <button class="button button-secondary" data-content-page="writing" type="button">作答与口述</button>
         </div>
-        <div class="is-hidden" id="contentCopy">
-          <div class="content-name-fields" id="contentStageNames"></div>
-          <div id="contentInstructions"></div>
+        <div id="contentFields">
+          <div id="contentQuestions">
+            <div class="content-selects">
+              <label for="contentSet">题组<select id="contentSet"></select></label>
+              <label for="contentStage">阶段<select id="contentStage"></select></label>
+            </div>
+            <p id="contentQuestionLocation" class="field-hint"></p>
+            <label for="contentPrompt">题目页 · 题干</label>
+            <textarea id="contentPrompt" rows="4" maxlength="2000"></textarea>
+            <div class="is-hidden" id="contentCaseField">
+              <label for="contentCase">类比推理题目页 · 题干下方的案例</label>
+              <textarea id="contentCase" rows="9" maxlength="9000"></textarea>
+            </div>
+          </div>
+          <div class="is-hidden" id="contentStagePage">
+            <p class="field-hint">每项任务在静息前显示阶段标题。顶部进度表也会使用这些名称。</p>
+            <div class="content-name-fields" id="contentStageNames"></div>
+          </div>
+          <div class="is-hidden" id="contentCopy">
+            <div class="content-selects">
+              <label for="contentLocation">显示页面<select id="contentLocation"></select></label>
+            </div>
+            <p class="field-hint" id="contentPlacement"></p>
+            <div id="contentInstructions"></div>
+          </div>
         </div>
         <div class="prompt-editor-actions">
-          <button class="button button-secondary" id="contentSaveDraft" type="button">保存本机草稿</button>
-          <button class="button button-primary" id="contentPublish" type="button">发布版本</button>
+          <button class="button button-secondary is-hidden" id="contentImport" type="button">导入旧本机草稿</button>
+          <button class="button button-secondary is-hidden" id="contentDiscard" type="button">撤回共享草稿</button>
+          <button class="button button-secondary" id="contentSaveDraft" type="button">保存共享草稿</button>
+          <button class="button button-primary" id="contentPublish" type="button">发布到全站</button>
         </div>
-        <p class="field-hint">发布后，新场次和「重新开始」使用此版本，「继续上次进度」沿用原场次版本。</p>
       </fieldset>
       <p class="prompt-settings-status" id="taskContentStatus" role="status"></p>
     </dialog>
@@ -307,9 +323,9 @@
     <script src="experiment-plan.js?v=cpg-combined-1"></script>
     <script src="site-access.js?v=study-1"></script>
     <script src="study-client.js?v=pre-post-1"></script>
-    <script src="app.js?v=compact-schedule-1"></script>
+    <script src="app.js?v=shared-copy-1"></script>
     <script src="prompt-settings.js?v=cpg-combined-1"></script>
-    <script src="task-content-editor.js?v=recall-first-1"></script>
+    <script src="task-content-editor.js?v=shared-copy-1"></script>
     <script src="voice.js?v=pre-post-1"></script>
   </body>
 </html>

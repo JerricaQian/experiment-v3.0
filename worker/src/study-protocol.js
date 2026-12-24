@@ -1,6 +1,15 @@
 import defaultTaskContent from "../../task-content.json" with { type: "json" };
 import schedule from "../../study-schedule.json" with { type: "json" };
 
+// Older releases used each mode introduction on the question page as well.
+export function taskInstructions(saved = {}) {
+  const copy = { ...defaultTaskContent.instructions, ...saved };
+  for (const mode of ["C", "P", "G"]) {
+    copy[`questionHint${mode}`] = saved[`questionHint${mode}`] ?? copy[`mode${mode}`];
+  }
+  return copy;
+}
+
 export const steps = ["情境构建", "问题定义", "概念生成", "类比推理", "突变", "反思", "合成"];
 export const allowedSteps = [[], [1], [1, 2], [2, 3], [2, 3, 4], [2, 3, 5], [1, 2, 3, 4, 5, 6]];
 const promptOrder = [0, 1, 2, 3, 5, 4, 6];
@@ -152,7 +161,7 @@ async function sessionView(db, session) {
     db.prepare("SELECT trial_id, data FROM study_checkpoints WHERE session_id = ?").bind(session.id).first()
   ]);
   const taskContent = JSON.parse(session.copy);
-  taskContent.content.instructions = { ...defaultTaskContent.instructions, ...taskContent.content.instructions };
+  taskContent.content.instructions = taskInstructions(taskContent.content.instructions);
   const active = trials.filter(row => row.position >= 7 || row.attempt === session.no_ai_attempt);
   return {
     id: session.id, participantId: session.participant, enrollment: session.enrollment, runNumber: session.run_number,
