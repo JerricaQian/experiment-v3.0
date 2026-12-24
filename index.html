@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=recall-first-1" />
+    <link rel="stylesheet" href="styles.css?v=compact-schedule-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -30,6 +30,17 @@
       <div class="session-summary" aria-live="polite">
         <span class="label">SESSION</span>
         <span id="headerParticipant">未开始</span>
+      </div>
+      <div class="workspace-heading">
+        <div class="trial-summary">
+          <p class="eyebrow" id="conditionLabel">第 1 / 7 轮</p>
+          <h1 id="workspaceTitle">no AI模式</h1>
+        </div>
+        <p class="plan-key"><span><b class="plan-pill source-h">H</b> 本人回答</span><span><b class="plan-pill source-a">A</b> AI 回答</span><span><b class="plan-pill is-current">·</b> 当前任务</span><span>✓ 已完成</span></p>
+        <div class="timer-wrap" id="taskTimer" aria-label="当前任务计时">
+          <span class="label">剩余时间</span>
+          <output id="timer" class="timer">01:30</output>
+        </div>
       </div>
       <div class="header-actions">
         <button class="button button-secondary is-hidden" id="fullscreenButton" type="button">全屏</button>
@@ -71,20 +82,8 @@
       </section>
 
       <section class="workspace is-hidden" id="workspace" aria-labelledby="workspaceTitle">
-        <div class="workspace-heading">
-          <div>
-            <p class="eyebrow" id="conditionLabel">第 1 / 7 轮</p>
-            <h1 id="workspaceTitle">no AI模式</h1>
-          </div>
-          <div class="timer-wrap" id="taskTimer" aria-label="当前任务计时">
-            <span class="label">剩余时间</span>
-            <output id="timer" class="timer">01:30</output>
-          </div>
-        </div>
-
         <div class="progress-bar" id="progressBar" role="progressbar" aria-label="已完成任务数" aria-valuemin="0" aria-valuemax="49" aria-valuenow="0"><div id="progressIndicator"></div></div>
         <section class="plan-panel" aria-label="各模式进度与回答安排">
-          <p class="plan-key"><span><b class="plan-pill source-h">H</b> 本人回答</span><span><b class="plan-pill source-a">A</b> AI 回答</span><span><b class="plan-pill is-current">·</b> 当前任务</span><span>✓ 已完成</span></p>
           <div class="plan-scroll" role="region" aria-label="独立阶段及六轮设计活动安排" tabindex="0">
             <table class="plan-table" id="stepper"></table>
           </div>
@@ -118,8 +117,10 @@
                     <h2 id="initialTitle"></h2>
                     <label class="sr-only" for="initialInput">本题问题</label>
                     <textarea id="initialInput" aria-labelledby="initialTitle" aria-describedby="initialBellHint assignmentHint" rows="3"></textarea>
-                    <p class="task-hint" id="initialBellHint"></p>
-                    <p class="task-hint" id="assignmentHint"></p>
+                    <div class="question-hints">
+                      <p class="task-hint" id="initialBellHint"></p>
+                      <p class="task-hint" id="assignmentHint"></p>
+                    </div>
                   </div>
                   <div class="answer-field is-hidden" id="finalField">
                     <h2 id="finalTitle"></h2>
@@ -306,7 +307,7 @@
     <script src="experiment-plan.js?v=cpg-combined-1"></script>
     <script src="site-access.js?v=study-1"></script>
     <script src="study-client.js?v=pre-post-1"></script>
-    <script src="app.js?v=recall-first-1"></script>
+    <script src="app.js?v=compact-schedule-1"></script>
     <script src="prompt-settings.js?v=cpg-combined-1"></script>
     <script src="task-content-editor.js?v=recall-first-1"></script>
     <script src="voice.js?v=pre-post-1"></script>

@@ -84,22 +84,50 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .task-content .voice-field { cursor: auto; }
 .task-content :is(textarea, label[for]) { cursor: text; }
 .task-content textarea:disabled { cursor: not-allowed; }
-.is-experiment main { height: calc(100dvh - var(--topbar-height)); max-width: none; padding: clamp(8px, 1.6vw, 24px); }
-.workspace:not(.is-hidden) { display: grid; gap: clamp(6px, 1.3vh, 12px); grid-template-rows: auto 2px auto minmax(0, 1fr); height: 100%; }
-.workspace-heading { align-items: end; display: flex; justify-content: space-between; }
-.workspace-heading h1 { font-size: 42px; margin: 0; }
-.timer-wrap { text-align: right; }
-.timer { display: block; font-family: var(--mono); font-size: 34px; font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -.06em; margin-top: 2px; }
+.workspace-heading { display: none; }
+.is-experiment { --topbar-height: 44px; }
+.is-experiment .topbar {
+  display: flex;
+  gap: clamp(10px, 1.4vw, 24px);
+  padding-inline: clamp(8px, 1.2vw, 20px);
+}
+.is-experiment .header-actions { margin-left: auto; gap: 6px; }
+.is-experiment .header-actions .button { min-height: 32px; padding: 2px 12px; }
+.is-experiment .session-summary { min-width: 0; }
+.is-experiment #headerParticipant { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:has(.workspace:not(.is-hidden)) .workspace-heading {
+  display: flex;
+  align-items: center;
+  flex: 1 0 auto;
+  gap: 14px;
+  justify-content: space-between;
+}
+.trial-summary, .timer-wrap { align-items: center; display: flex; gap: 10px; white-space: nowrap; }
+.trial-summary { flex-direction: row-reverse; }
+.workspace-heading .eyebrow { margin: 0; letter-spacing: normal; }
+.workspace-heading h1 { font-size: 22px; letter-spacing: normal; margin: 0; }
+.timer { font: 600 24px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.is-experiment main {
+  height: calc(100dvh - var(--topbar-height));
+  max-width: none;
+  padding: 4px clamp(8px, 1.2vw, 20px) 6px;
+}
+.workspace:not(.is-hidden) {
+  display: grid;
+  gap: 5px;
+  grid-template-rows: 2px auto minmax(0, 1fr);
+  height: 100%;
+}
 .progress-bar { background: var(--line); height: 2px; width: 100%; }
 .progress-bar > div { background: var(--black); height: 2px; transition: width .25s ease; width: 10%; }
 .plan-panel { min-width: 0; }
-.plan-key { display: flex; flex-wrap: wrap; font-size: 14px; gap: 6px 16px; justify-content: flex-end; margin: 0 0 5px; }
+.plan-key { display: flex; flex-wrap: wrap; font-size: 14px; gap: 4px 12px; justify-content: center; margin: 0; }
 .plan-key > span { align-items: center; display: inline-flex; gap: 4px; }
 .plan-key .plan-pill { min-height: 17px; min-width: 19px; }
-.plan-scroll { border: 1px solid var(--line); max-height: clamp(105px, 34dvh, 260px); overflow: auto; }
+.plan-scroll { border: 1px solid var(--line); overflow: auto; }
 .plan-scroll:focus-visible { outline: 2px solid var(--black); outline-offset: 2px; }
 .plan-table { border-collapse: separate; border-spacing: 0; font-size: 14px; text-align: center; width: 100%; }
-.plan-table :is(th, td) { padding: 2px 6px; white-space: nowrap; }
+.plan-table :is(th, td) { line-height: 1.2; padding: 1px 4px; white-space: nowrap; }
 .plan-table thead th { background: var(--soft); font-weight: 600; position: sticky; top: 0; z-index: 1; }
 .plan-table thead th { border-bottom: 1px solid var(--line); }
 .plan-table tbody + tbody tr:first-child > * { border-top: 1px solid var(--line); }
@@ -113,11 +141,11 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.35;
-  padding-block: 5px;
+  padding-block: 3px;
 }
 .active-round { background: #f0f3f7; }
 .active-round th[scope="row"] { color: var(--black); font-weight: 650; }
-.plan-pill { align-items: center; border: 1px solid transparent; border-radius: 3px; display: inline-flex; font-family: var(--mono); font-size: 13px; font-weight: 700; gap: 3px; justify-content: center; min-height: 19px; min-width: 28px; padding: 0 3px; }
+.plan-pill { align-items: center; border: 1px solid transparent; border-radius: 3px; display: inline-flex; font-family: var(--mono); font-size: 13px; font-weight: 700; gap: 3px; justify-content: center; min-height: 17px; min-width: 30px; padding: 0 3px; }
 .plan-pill.source-h { background: #ededeb; color: #303437; }
 .plan-pill.source-a { background: #dceafd; color: #174478; }
 .plan-pill.source-solo { background: #f5f5f3; color: #444; }
@@ -130,7 +158,7 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .task-stimulus.is-hidden { display: none; }
 .task-copy { display: grid; gap: clamp(8px, 2vh, 20px); width: min(100%, 930px); margin: auto; text-align: center; }
 .task-content :is(h2, label, .ai-footnote, .input-action) { font: inherit; }
-.task-content :is(h2, .thinking-instruction, #taskPrompt) {
+.task-content :is(h2, .thinking-instruction), .task-content #taskPrompt {
   font-size: clamp(24px, calc(2.2vw + 2px), 28px);
   font-weight: 600;
   letter-spacing: normal;
@@ -147,11 +175,26 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .answer-field:not(.is-hidden) { display: grid; gap: 8px; margin-inline: auto; text-align: start; width: min(100%, 700px); }
 .oral-recall h2, #initialField h2, #finalField h2 { text-align: center; }
 .answer-field textarea { display: block; min-height: 90px; resize: vertical; width: 100%; }
-.task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) {
-  gap: clamp(12px, 2vh, 20px);
-  grid-template-columns: minmax(0, 1fr);
+.task-stimulus.cpg-writing {
+  container: writing / size;
+  padding-block: clamp(4px, 1dvh, 12px);
 }
-.task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) textarea { height: 5.3em; }
+.cpg-writing .task-copy {
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(6px, 2cqh, 16px);
+}
+.cpg-writing :is(.answer-field, .effort-scale) { width: min(100%, 830px); }
+.cpg-writing .answer-field { gap: clamp(4px, 1.1cqh, 8px); }
+.task-content .cpg-writing h2 { line-height: 1.3; }
+.cpg-writing textarea {
+  height: clamp(54px, calc(50cqh - 145px), 96px);
+  min-height: 0;
+  line-height: 1.4;
+  padding-block: 6px;
+  resize: none;
+}
+.question-hints { display: flex; flex-wrap: wrap; column-gap: 12px; justify-content: center; }
+.cpg-writing .task-hint { line-height: 1.35; }
 #aiBellHint { margin-top: var(--space-3); }
 .effort-scale:not(.is-hidden) {
   display: grid;
@@ -189,7 +232,8 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 }
 .response-text { border: 1px solid var(--line); margin-block: var(--space-3); overflow-wrap: anywhere; padding: 14px; text-align: start; white-space: pre-wrap; }
 .response-text:empty { display: none; }
-.task-actions { border-top: 1px solid var(--black); display: grid; gap: var(--space-2); grid-template-columns: 44px 44px max-content minmax(0, 1fr) max-content; padding: clamp(8px, 1.6vh, 16px); }
+.task-actions { border-top: 1px solid var(--black); display: grid; gap: var(--space-2); grid-template-columns: 44px 44px max-content minmax(0, 1fr) max-content; padding: clamp(4px, .8dvh, 10px); }
+.task-actions .button { min-height: 38px; }
 .task-actions .arrow-button { font-size: 24px; line-height: 1; padding: 0; }
 #refreshMode { grid-column: -2; }
 .response-card { background: var(--white); border-top: 1px solid var(--line); color: var(--black); justify-self: center; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: clamp(12px, 2vw, 24px); width: min(calc(100% - 24px), 760px); }
@@ -255,9 +299,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
   .intro-grid, .work-layout { grid-template-columns: 1fr; gap: var(--space-6); }
   .intro-meta { grid-template-columns: 1fr; margin-top: 48px; }
   .intro-meta div + div { border-left: 0; border-top: 1px solid var(--line); padding-left: 0; }
-  .workspace-heading { align-items: start; gap: var(--space-4); }
-  .workspace-heading h1 { font-size: 34px; }
-  .timer { font-size: 26px; }
 }
 @media (max-width: 560px) {
   .topbar { column-gap: 4px; padding-inline: 8px; }
@@ -283,3 +324,74 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 
 .enrollment-label { margin-top: var(--space-3); }
 #studyStatus { background: var(--white); bottom: 12px; left: 50%; margin: 0; max-width: calc(100vw - 32px); padding: 8px 12px; position: fixed; transform: translateX(-50%); width: max-content; z-index: 20; }
+
+@container writing (max-height: 420px) {
+  .cpg-writing .task-copy { gap: 7px; }
+  .task-content .cpg-writing h2 { font-size: 22px; line-height: 1.25; }
+  .cpg-writing .answer-field { gap: 4px; }
+  .cpg-writing .effort-scale legend { line-height: 1.3; margin-bottom: 5px; }
+  .cpg-writing .effort-options span { line-height: 32px; }
+  .cpg-writing .effort-options small { line-height: 1.2; }
+}
+@container writing (max-height: 340px) {
+  .cpg-writing .task-copy { gap: 4px; }
+  .cpg-writing .answer-field { gap: 2px; }
+  .task-content .cpg-writing h2 { font-size: 20px; }
+  .cpg-writing textarea { height: 46px; }
+  .cpg-writing .voice-button { top: 4px; }
+  .cpg-writing .effort-scale legend { font-size: 18px; }
+}
+@container writing (min-width: 740px) and (max-height: 305px) {
+  .cpg-writing .answer-field {
+    grid-template-columns: 28% minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: center;
+    width: 100%;
+  }
+  .task-content .cpg-writing .answer-field h2 {
+    grid-row: 1 / span 2;
+    text-align: start;
+  }
+  .cpg-writing .answer-field > :is(.voice-field, textarea, .task-hint, .question-hints) { grid-column: 2; }
+}
+@media (max-height: 680px) {
+  .is-experiment { --topbar-height: 40px; }
+  .plan-table :is(th, td) { padding-block: 0; }
+  .plan-table .stage-heading { line-height: 1.2; padding-block: 2px; }
+  .plan-pill { min-height: 16px; }
+  .task-actions .button { min-height: 36px; }
+}
+@media (max-width: 1200px) {
+  .is-experiment .brand span:last-child, .is-experiment .session-summary .label { display: none; }
+  .is-experiment .header-actions .button { padding-inline: 8px; }
+  .is-experiment .plan-key { gap: 6px; }
+}
+@media (max-width: 1000px) {
+  .is-experiment .plan-key > span:nth-child(n+3), .timer-wrap .label { display: none; }
+}
+@media (max-width: 900px) {
+  .is-experiment .session-summary, .is-experiment .plan-key { display: none; }
+}
+@media (max-width: 760px) {
+  .is-experiment { --topbar-height: 72px; }
+  .is-experiment .topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 38px 32px;
+    gap: 0 8px;
+  }
+  .is-experiment .session-summary { display: flex; }
+  .is-experiment .workspace-heading { grid-column: 1 / -1; grid-row: 2; }
+  .is-experiment .header-actions { grid-column: 3; grid-row: 1; }
+  .workspace-heading h1 { font-size: 18px; }
+  .workspace-heading .eyebrow { font-size: 13px; }
+  .timer { font-size: 20px; }
+  .timer-wrap .label { display: none; }
+  .plan-table :is(th, td) { padding-block: 0; }
+  .plan-table .stage-heading { min-width: 4em; white-space: nowrap; }
+  .plan-mode span { display: inline; }
+  .plan-table .plan-mode { width: auto; }
+  .task-stimulus.cpg-writing { padding-inline: 10px; }
+  .task-content .cpg-writing h2 { font-size: 20px; }
+  .cpg-writing .effort-scale legend { font-size: 18px; }
+}

@@ -119,8 +119,8 @@ function renderSteps() {
         : "";
       const cells = attempts.at(-1).trials.map((trial, stageIndex) => {
         const current = active && stageIndex === state.stageIndex;
-        const source = number && trial.record?.submissionId ? trial.source.toLowerCase() : "solo";
-        const sourceLabel = number ? { solo: "分工待揭晓", h: "H 本人回答", a: "A AI 回答" }[source] : "独立思考";
+        const source = number ? trial.source.toLowerCase() : "solo";
+        const sourceLabel = number ? { h: "H 本人回答", a: "A AI 回答" }[source] : "独立思考";
         const name = publishedStage(number, stageIndex);
         const labelText = escapeHtml(`${name}，${sourceLabel}，${trial.finished ? "已完成" : current ? "当前任务" : "待进行"}`);
         const letter = source === "solo" ? "·" : trial.source;
@@ -246,6 +246,7 @@ function renderTask() {
   const finalPage = phase === "final-idea";
   const prePage = initialPage && (!trial.record.submissionId || trial.record.preRecall != null);
   const recallPage = prePage || finalPage || phase === "recall";
+  els.taskStimulus.classList.toggle("cpg-writing", prePage || finalPage);
   const copy = currentText().instructions;
   const modeHint = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
   const introPage = phase === "mode-intro" || phase === "cpg-intro";
