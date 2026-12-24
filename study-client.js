@@ -95,14 +95,16 @@ function restoreStudyRecords(data, checkpoint) {
 function restoreTrialPage(checkpoint) {
   const trial = currentTrial();
   const record = trial.record;
-  if (checkpoint?.trialId === record.id && currentPath().includes(checkpoint.phase)) {
+  const savedPhase = checkpoint?.phase;
+  const phase = savedPhase === "recall" && currentRound().number ? "final-idea" : savedPhase;
+  if (checkpoint?.trialId === record.id && currentPath().includes(phase)) {
     if (!record.submissionId) trial.initial = checkpoint.initial;
     if (record.finalIdea === null) trial.finalIdea = checkpoint.finalIdea;
     if (record.recall === null) trial.recall = checkpoint.recall;
     trial.seconds = checkpoint.seconds;
     trial.thinkingStarted = checkpoint.thinkingStarted;
     trial.recovering = Boolean(checkpoint.aiStarted && record.aiStatus === "unused");
-    return checkpoint.phase;
+    return phase;
   }
   if (record.question) return trial.source === "A" ? "ai-response" : "human-thinking";
   return null;

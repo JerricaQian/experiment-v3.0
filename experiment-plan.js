@@ -25,5 +25,25 @@ function trialPath(mode, source) {
   const start = ["stage", "resting", "question"];
   if (mode === "no-ai") return [...start, "recall"];
   const thinking = source === "H" ? "human-thinking" : "ai-response";
-  return [...start, "initial", thinking, "final-idea", "recall"];
+  return [...start, "initial", thinking, "final-idea"];
+}
+
+const introBoldPattern = /\*\*([\s\S]+?)\*\*/g;
+
+function plainIntro(text) {
+  return text.replace(introBoldPattern, "$1");
+}
+
+function renderIntro(target, text) {
+  const content = document.createDocumentFragment();
+  let offset = 0;
+  for (const match of text.matchAll(introBoldPattern)) {
+    content.append(text.slice(offset, match.index));
+    const bold = document.createElement("strong");
+    bold.textContent = match[1];
+    content.append(bold);
+    offset = match.index + match[0].length;
+  }
+  content.append(text.slice(offset));
+  target.replaceChildren(content);
 }

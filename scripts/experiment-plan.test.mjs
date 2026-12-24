@@ -26,11 +26,11 @@ test("the T01–T09 question bank preserves the stage names and inline analogy c
   });
 });
 
-test("H and A have separate initial, thinking, final and recall pages after the question", () => {
+test("H and A show the initial question, then thinking, then the combined final idea and recall page", () => {
   const paths = evaluate('[trialPath("no-ai", "H"), trialPath("P", "H"), trialPath("C", "A")]');
   assert.deepEqual(paths, [
     ["stage", "resting", "question", "recall"],
-    ["stage", "resting", "question", "initial", "human-thinking", "final-idea", "recall"],
-    ["stage", "resting", "question", "initial", "ai-response", "final-idea", "recall"]
+    ["stage", "resting", "question", "initial", "human-thinking", "final-idea"],
+    ["stage", "resting", "question", "initial", "ai-response", "final-idea"]
   ]);
 });

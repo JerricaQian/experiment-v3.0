@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=study-1" />
+    <link rel="stylesheet" href="styles.css?v=cpg-combined-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -113,33 +113,31 @@
                     <label class="sr-only" for="initialInput">本题问题</label>
                     <textarea id="initialInput" rows="3"></textarea>
                   </div>
-                  <div class="answer-field is-hidden" id="humanThinking">
-                    <p class="initial-thought" id="initialThought"></p>
-                    <h2 class="thinking-instruction" id="humanTitle"></h2>
-                  </div>
                   <div class="answer-field is-hidden" id="finalField">
                     <h2 id="finalTitle"></h2>
                     <label class="sr-only" for="finalIdea">最终想法</label>
-                    <textarea id="finalIdea" rows="4"></textarea>
+                    <textarea id="finalIdea" rows="3" aria-describedby="finalBellHint"></textarea>
+                    <p class="task-hint" id="finalBellHint">请填写完成后敲铃</p>
                   </div>
-                  <details class="study-materials is-hidden" id="studyMaterials">
-                    <summary>回看本轮指定成果</summary>
-                    <div id="studyMaterialList"></div>
-                  </details>
                   <div class="answer-field oral-recall is-hidden" id="oralRecall">
                     <h2 id="recallTitle"></h2>
                     <label class="sr-only" for="taskReview">回顾记录</label>
-                    <textarea id="taskReview" rows="4"></textarea>
+                    <textarea id="taskReview" rows="4" aria-describedby="recallBellHint"></textarea>
                     <p class="task-hint" id="recallBellHint"></p>
                   </div>
                 </div>
               </div>
-              <section class="ai-card is-hidden" id="aiCard" aria-labelledby="aiTitle">
-                <div class="ai-copy">
+              <section class="response-card is-hidden" id="humanThinking" aria-labelledby="humanTitle">
+                <div class="response-copy">
+                  <h2 id="humanTitle">请自行回答刚刚锁定的问题</h2>
+                  <p class="response-text" id="initialThought"></p>
+                </div>
+              </section>
+              <section class="response-card is-hidden" id="aiCard" aria-labelledby="aiTitle">
+                <div class="response-copy">
                   <h2 id="aiTitle"></h2>
-                  <div class="ai-answer" id="aiAnswer" role="status"></div>
+                  <div class="response-text" id="aiAnswer" role="status"></div>
                   <p class="thinking-instruction is-hidden" id="aiInstruction"></p>
-                  <div id="aiMaterialSlot"></div>
                   <div class="chat-actions">
                     <button class="button button-secondary input-action" id="sendAi" type="button" aria-keyshortcuts="Enter">生成 AI 回答</button>
                     <p class="ai-footnote" id="aiFootnote" role="status"></p>
@@ -205,6 +203,25 @@
           <button class="button button-primary" id="promptPublish" type="button">发布版本</button>
         </div>
         <p class="field-hint">正式实验使用原始 C、P、G 提示词，此处的编辑用于提示词调试。</p>
+        <details class="prompt-test">
+          <summary>模式介绍</summary>
+          <label for="introSettingsMode">介绍页面</label>
+          <select id="introSettingsMode">
+            <option value="noAiIntro">No AI 模式</option>
+            <option value="cpgIntro">CPG 阶段总介绍</option>
+            <option value="modeC">C 模式</option>
+            <option value="modeP">P 模式</option>
+            <option value="modeG">G 模式</option>
+          </select>
+          <label for="introSettingsText">介绍文字</label>
+          <textarea id="introSettingsText" rows="6" maxlength="400" aria-describedby="introSettingsHint"></textarea>
+          <button class="button button-secondary" id="introBold" type="button">加粗／取消加粗</button>
+          <p class="field-hint" id="introSettingsHint">选中文字后点击加粗。发布后，新开始的实验会显示更新后的介绍。</p>
+          <div class="intro-preview" id="introPreview" aria-label="介绍预览"></div>
+          <div class="prompt-editor-actions">
+            <button class="button button-primary" id="introPublish" type="button">发布模式介绍</button>
+          </div>
+        </details>
       </fieldset>
       <p class="prompt-settings-status" id="promptSettingsStatus" role="status"></p>
     </dialog>
@@ -260,8 +277,8 @@
       <div class="dialog-header"><h2 id="helpTitle">实验须知</h2><button class="icon-button" id="closeHelp" type="button" aria-label="关闭说明">×</button></div>
       <ol class="dialog-list">
         <li>使用左右箭头逐页切换。no AI模式单独呈现阶段名和题目，思考结束后可录入回顾。
-          <br>C、P、G 都先提交一个本题问题。H 试次自行回答，A 试次查看一次 AI 回答，然后提交最终想法并口述回顾。</li>
-        <li>按 Enter 提交填写内容或发送给 AI，输入框内可用 Shift+Enter 换行。</li>
+          <br>C、P、G 都先提交一个本题问题。H 试次自行回答，A 试次查看一次 AI 回答，然后在同一页填写最终想法并口述回顾。</li>
+        <li>按 Enter 提交填写内容或发送给 AI。在最终想法框按 Enter 可移到口述框。输入框内可用 Shift+Enter 换行。</li>
         <li>点击「按铃」或按 ↑／↓ 记录当前时间。输入框内的方向键用于移动光标。F2 可切换任务区的指针显示（部分 Mac 需按 Fn + F2）。</li>
         <li>左箭头可返回当前任务的上一步。「换题重做」使用下一套备用题重新开始当前轮。</li>
       </ol>
@@ -270,11 +287,11 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="config.js?v=github-pages-1"></script>
     <script src="questions.js?v=task-content-1"></script>
-    <script src="experiment-plan.js?v=task-content-1"></script>
+    <script src="experiment-plan.js?v=cpg-combined-1"></script>
     <script src="site-access.js?v=study-1"></script>
-    <script src="study-client.js?v=study-1"></script>
-    <script src="app.js?v=study-1"></script>
-    <script src="prompt-settings.js?v=task-content-1"></script>
+    <script src="study-client.js?v=cpg-combined-1"></script>
+    <script src="app.js?v=cpg-combined-1"></script>
+    <script src="prompt-settings.js?v=cpg-combined-1"></script>
     <script src="task-content-editor.js?v=round-intro-1"></script>
     <script src="voice.js?v=cpg-5"></script>
   </body>

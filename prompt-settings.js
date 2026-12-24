@@ -10,6 +10,9 @@
   const testTask = $("#promptTestTask");
   const testInput = $("#promptTestInput");
   const testOutput = $("#promptTestOutput");
+  const introMode = $("#introSettingsMode");
+  const introText = $("#introSettingsText");
+  const introPreview = $("#introPreview");
   const status = $("#promptSettingsStatus");
   const draftKey = "fieldwork:prompt-drafts:" + location.pathname;
   let mode = "C";
@@ -17,6 +20,8 @@
   let drafts = null;
   let controller = null;
   let sampleContent = null;
+  let introRelease = null;
+  let introDraft = null;
 
   function request(path, body) {
     const options = { signal: controller.signal };
@@ -64,6 +69,45 @@
     selectMode(mode);
   }
 
+  function showIntro() {
+    introText.value = introDraft.instructions[introMode.value];
+    renderIntro(introPreview, introText.value);
+  }
+
+  function updateIntro() {
+    introDraft.instructions[introMode.value] = introText.value;
+    renderIntro(introPreview, introText.value);
+  }
+
+  function toggleIntroBold() {
+    const start = introText.selectionStart;
+    const end = introText.selectionEnd;
+    if (start === end) {
+      introText.focus();
+      status.textContent = "请先选中要加粗的文字。";
+      return;
+    }
+
+    const selected = introText.value.slice(start, end);
+    const marker = "**";
+    const wrapped = start >= marker.length &&
+      introText.value.slice(start - marker.length, start) === marker &&
+      introText.value.slice(end, end + marker.length) === marker;
+    if (wrapped) {
+      introText.setRangeText(selected, start - marker.length, end + marker.length, "select");
+    } else {
+      if (introText.value.length + 2 * marker.length > introText.maxLength) {
+        status.textContent = "介绍文字已达长度上限。请缩短后再加粗。";
+        return;
+      }
+      introText.setRangeText(marker + selected + marker, start, end, "end");
+      introText.setSelectionRange(start + marker.length, end + marker.length);
+    }
+    status.textContent = "";
+    introText.focus();
+    updateIntro();
+  }
+
   async function runEditorAction(progress, action) {
     if (editor.disabled || !release) return;
     const session = controller;
@@ -89,6 +133,9 @@
       ]);
       if (session.signal.aborted) return;
       sampleContent = taskContent.content;
+      introRelease = taskContent;
+      introDraft = structuredClone(taskContent.content);
+      showIntro();
       testStage.replaceChildren(...stages.map((stage, index) => new Option(sampleContent.stages[index], stage.key)));
       showRelease(published);
       editor.classList.remove("is-hidden");
@@ -102,11 +149,12 @@
   dialog.addEventListener("close", () => {
     controller?.abort();
     controller = null;
-    release = drafts = sampleContent = null;
+    release = drafts = sampleContent = introRelease = introDraft = null;
     mode = "C";
     editor.classList.add("is-hidden");
     editor.disabled = false;
-    for (const field of [role, format, testInput, testTask]) field.value = "";
+    for (const field of [role, format, testInput, testTask, introText]) field.value = "";
+    introPreview.replaceChildren();
     testOutput.textContent = status.textContent = "";
   });
   modeTabs.addEventListener("click", event => {
@@ -116,6 +164,20 @@
   role.addEventListener("input", () => { drafts[mode].role = role.value; });
   format.addEventListener("input", () => { drafts[mode].format = format.value; });
   testStage.addEventListener("change", showSampleTask);
+  introMode.addEventListener("change", showIntro);
+  introText.addEventListener("input", updateIntro);
+  $("#introBold").addEventListener("click", toggleIntroBold);
+  $("#introPublish").addEventListener("click", () => runEditorAction("正在发布模式介绍…", async session => {
+    const published = await requestExperimentApi("task-content/publish", {
+      signal: session.signal, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ baseVersion: introRelease.version, content: introDraft })
+    });
+    if (session.signal.aborted) return;
+    introRelease = published;
+    introDraft = structuredClone(published.content);
+    showIntro();
+    status.textContent = `模式介绍已发布至文案 v${published.version}。`;
+  }));
   $("#promptSaveDraft").addEventListener("click", () => {
     try {
       localStorage.setItem(draftKey, JSON.stringify({ baseVersion: release.version, prompts: drafts }));
@@ -141,6 +203,6 @@
     const published = await request("/publish", { baseVersion: release.version, prompts: drafts });
     if (session.signal.aborted) return;
     showRelease(published);
-    status.textContent = `已发布 v${published.version}，新实验将使用此版本。`;
+    status.textContent = `提示词已发布 v${published.version}。`;
   }));
 })();

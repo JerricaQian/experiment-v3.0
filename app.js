@@ -34,7 +34,6 @@ const els = {
   taskPanel: $("#taskPanel"), taskContent: $("#taskContent"), taskStimulus: $("#taskStimulus"),
   fullscreen: $("#fullscreenButton"), exit: $("#exitButton"), completion: $("#completion"), aiCard: $("#aiCard"),
   aiAnswer: $("#aiAnswer"), aiInstruction: $("#aiInstruction"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
-  materials: $("#studyMaterials"), materialList: $("#studyMaterialList"), aiMaterialSlot: $("#aiMaterialSlot"),
   helpDialog: $("#helpDialog"), exitDialog: $("#exitDialog"), restScreen: $("#restScreen")
 };
 
@@ -178,17 +177,6 @@ function updateTaskActions() {
   els.aiFootnote.textContent = trial.aiError;
 }
 
-function renderMaterials(trial, visible, aiPage) {
-  els.materials.classList.toggle("is-hidden", !visible || !trial.record.materials.length);
-  const container = aiPage ? els.aiMaterialSlot : els.oralRecall.parentElement;
-  if (els.materials.parentElement !== container) container.append(els.materials);
-  els.materialList.replaceChildren(...trial.record.materials.map(item => {
-    const paragraph = document.createElement("p");
-    paragraph.textContent = `第 ${item.step} 步 ${item.activity}\n${item.fieldName}：${item.text}`;
-    return paragraph;
-  }));
-}
-
 function renderTask() {
   const round = currentRound();
   const trial = currentTrial();
@@ -196,9 +184,10 @@ function renderTask() {
   const phase = state.phase;
   const resting = phase === "resting";
   const aiPage = phase === "ai-response";
+  const humanPage = phase === "human-thinking";
   const initialPage = phase === "initial";
   const finalPage = phase === "final-idea";
-  const recallPage = phase === "recall";
+  const recallPage = finalPage || phase === "recall";
   const copy = currentText().instructions;
   const modeHint = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
   const introPage = phase === "mode-intro" || phase === "cpg-intro";
@@ -213,24 +202,24 @@ function renderTask() {
   els.taskCase.classList.toggle("is-hidden", !question.caseText);
   els.promptBox.classList.toggle("case-prompt", Boolean(question.caseText));
   els.questionBellHint.textContent = copy.questionBellHint;
-  els.modeQuestionHint.textContent = modeHint;
+  els.modeQuestionHint.textContent = plainIntro(modeHint);
   els.modeQuestionHint.classList.toggle("is-hidden", !modeHint);
-  els.recallBellHint.textContent = copy.recallBellHint;
-  els.roundIntro.textContent = phase === "cpg-intro" ? copy.cpgIntro : modeHint || copy.noAiIntro;
+  els.recallBellHint.textContent = finalPage ? "请口述完成后敲铃" : copy.recallBellHint;
+  if (introPage) renderIntro(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeHint || copy.noAiIntro);
   els.roundIntro.classList.toggle("is-hidden", !introPage);
   const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
     initial: "initialTitle", "human-thinking": "humanTitle", "ai-response": "aiTitle",
     "final-idea": "finalTitle", recall: "recallTitle" };
   els.taskPanel.setAttribute("aria-labelledby", titles[phase]);
   els.restScreen.classList.toggle("is-hidden", !resting);
-  els.taskStimulus.classList.toggle("is-hidden", resting || aiPage);
+  els.taskStimulus.classList.toggle("is-hidden", resting || aiPage || humanPage);
   els.stageView.classList.toggle("is-hidden", phase !== "stage");
   els.questionView.classList.toggle("is-hidden", phase !== "question");
   els.oralRecall.classList.toggle("is-hidden", !recallPage);
   els.taskTimer.classList.toggle("is-concealed", !isTimedPhase(phase) || aiPage);
   els.aiCard.classList.toggle("is-hidden", !aiPage);
   els.initialField.classList.toggle("is-hidden", !initialPage);
-  els.humanThinking.classList.toggle("is-hidden", phase !== "human-thinking");
+  els.humanThinking.classList.toggle("is-hidden", !humanPage);
   els.finalField.classList.toggle("is-hidden", !finalPage);
   els.initialInput.disabled = !initialPage || Boolean(trial.record.submissionId);
   els.initialInput.value = trial.initial;
@@ -239,10 +228,9 @@ function renderTask() {
   els.taskReview.disabled = !recallPage || trial.finished;
   els.taskReview.value = trial.recall;
   els.initialThought.textContent = trial.initial;
-  renderMaterials(trial, initialPage || phase === "human-thinking" || aiPage || finalPage, aiPage);
   els.aiAnswer.textContent = aiPage ? trial.aiReply : "";
   els.taskStimulus.scrollTop = 0;
-  els.aiCard.scrollTop = 0;
+  els.aiCard.scrollTop = els.humanThinking.scrollTop = 0;
   renderTimer();
   renderSteps();
   updateTaskActions();
@@ -265,6 +253,9 @@ function enterPhase(phase, anchor = phaseAnchors[phase]) {
   stopTimer();
   state.phase = phase;
   logAnchor(anchor);
+  if (phase === "final-idea" && !eventsForTrial(currentTrial()).some(event => event.type === "oral_recall_shown")) {
+    logAnchor("oral_recall_shown");
+  }
   if (isTimedPhase(phase) && !currentTrial().thinkingStarted) {
     currentTrial().thinkingStarted = true;
     logAnchor("thinking_started");
@@ -329,14 +320,18 @@ async function advanceTask() {
       });
       return;
     }
-    if (phase === "final-idea") logAnchor("final_idea_submitted");
     if (next === "recall") logAnchor("thinking_ended");
     enterPhase(next);
     return;
   }
   await runStudyAction(async () => {
     if (!trial.finished) {
-      if (!eventsForTrial(trial).some(event => event.type === "trial_completed")) logAnchor("trial_completed");
+      const anchors = new Set(eventsForTrial(trial).map(event => event.type));
+      if (phase === "final-idea") {
+        if (!anchors.has("final_idea_submitted")) logAnchor("final_idea_submitted");
+        if (!anchors.has("thinking_ended")) logAnchor("thinking_ended");
+      }
+      if (!anchors.has("trial_completed")) logAnchor("trial_completed");
       const record = await studyAction("save", { ...trialData(trial), finalIdea: trial.finalIdea,
         recall: trial.recall, events: eventsForTrial(trial) });
       updateTrial(trial, record);
@@ -429,7 +424,7 @@ async function enterStudy(data, checkpoint) {
   if (completed) {
     state.roundIndex = 6;
     state.stageIndex = 6;
-    state.phase = "recall";
+    state.phase = "final-idea";
   } else {
     await openPosition(data.completed);
   }
@@ -445,11 +440,11 @@ async function enterStudy(data, checkpoint) {
   els.taskContentButton.classList.add("is-hidden");
   $("#headerExport").disabled = !state.anchors.length;
   state.hasUnexportedRecords = Boolean(state.anchors.length);
-  for (const id of ["aiTitle", "aiInstruction", "finalTitle", "recallTitle"]) {
+  for (const id of ["aiTitle", "aiInstruction", "recallTitle"]) {
     document.getElementById(id).textContent = currentText().instructions[id];
   }
   $("#initialTitle").textContent = "填写本题希望得到回答的问题";
-  $("#humanTitle").textContent = "请自行回答刚刚锁定的问题";
+  $("#finalTitle").textContent = currentText().instructions.finalTitle.split("请口述刚刚的想法生成的过程")[0].trim() || "填写最终想法";
 
   if (completed) {
     completeExperiment();
@@ -659,7 +654,7 @@ window.addEventListener("online", () => {
 
 function blocksTaskPointer(target) {
   return els.taskContent.classList.contains("pointer-hidden") &&
-    els.taskContent.contains(target) && !target.closest(".voice-field, textarea, label[for], .input-action, .study-materials");
+    els.taskContent.contains(target) && !target.closest(".voice-field, textarea, label[for], .input-action");
 }
 document.addEventListener("click", event => {
   const mouseClick = event.detail > 0 && event.pointerType !== "touch";
@@ -693,7 +688,10 @@ document.addEventListener("keydown", event => {
   if (event.key === "Enter") {
     if (enterFields.has(target) && !target.readOnly) {
       event.preventDefault();
-      if (!event.repeat) els.next.click();
+      if (!event.repeat) {
+        if (target === els.finalIdea && els.finalIdea.value.trim()) els.taskReview.focus();
+        else els.next.click();
+      }
     } else if (state.phase === "ai-response" && (target === els.sendAi || target === document.body)) {
       event.preventDefault();
       if (!event.repeat) els.sendAi.click();
