@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=pre-post-1" />
+    <link rel="stylesheet" href="styles.css?v=recall-first-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -108,10 +108,17 @@
                     <p class="task-hint" id="questionBellHint"></p>
                     <p class="task-hint is-hidden" id="modeQuestionHint"></p>
                   </div>
+                  <div class="answer-field oral-recall is-hidden" id="oralRecall">
+                    <h2 id="recallTitle"></h2>
+                    <label class="sr-only" for="taskReview">回顾记录</label>
+                    <textarea id="taskReview" aria-labelledby="recallTitle" rows="4" aria-describedby="recallBellHint"></textarea>
+                    <p class="task-hint" id="recallBellHint"></p>
+                  </div>
                   <div class="answer-field is-hidden" id="initialField">
                     <h2 id="initialTitle"></h2>
                     <label class="sr-only" for="initialInput">本题问题</label>
-                    <textarea id="initialInput" aria-labelledby="initialTitle" aria-describedby="assignmentHint" rows="3"></textarea>
+                    <textarea id="initialInput" aria-labelledby="initialTitle" aria-describedby="initialBellHint assignmentHint" rows="3"></textarea>
+                    <p class="task-hint" id="initialBellHint"></p>
                     <p class="task-hint" id="assignmentHint"></p>
                   </div>
                   <div class="answer-field is-hidden" id="finalField">
@@ -119,12 +126,6 @@
                     <label class="sr-only" for="finalIdea">最终想法</label>
                     <textarea id="finalIdea" rows="3" aria-describedby="finalBellHint"></textarea>
                     <p class="task-hint" id="finalBellHint"></p>
-                  </div>
-                  <div class="answer-field oral-recall is-hidden" id="oralRecall">
-                    <h2 id="recallTitle"></h2>
-                    <label class="sr-only" for="taskReview">回顾记录</label>
-                    <textarea id="taskReview" aria-labelledby="recallTitle" rows="4" aria-describedby="recallBellHint"></textarea>
-                    <p class="task-hint" id="recallBellHint"></p>
                   </div>
                   <div class="effort-scale is-hidden" id="effortScale"></div>
                 </div>
@@ -141,6 +142,7 @@
                   <h2 id="aiTitle"></h2>
                   <div class="response-text" id="aiAnswer" role="status"></div>
                   <p class="thinking-instruction is-hidden" id="aiInstruction"></p>
+                  <p class="task-hint is-hidden" id="aiBellHint" role="status"></p>
                   <div class="chat-actions">
                     <button class="button button-secondary input-action" id="sendAi" type="button" aria-keyshortcuts="Enter">生成 AI 回答</button>
                     <p class="ai-footnote" id="aiFootnote" role="status"></p>
@@ -291,8 +293,8 @@
       <div class="dialog-header"><h2 id="helpTitle">实验须知</h2><button class="icon-button" id="closeHelp" type="button" aria-label="关闭说明">×</button></div>
       <ol class="dialog-list">
         <li>使用左右箭头逐页切换。no AI模式单独呈现阶段名和题目，思考结束后可录入回顾。
-          <br>C、P、G 每项任务先提出问题、口述初步构思过程并完成 Pre 评分。提交后揭晓本人或 AI 回答，随后填写最终想法、口述继续构思过程并完成 Post 评分。</li>
-        <li>按 Enter 提交填写内容或发送给 AI。在提问框或最终想法框按 Enter 可移到本阶段口述框。输入框内可用 Shift+Enter 换行。</li>
+          <br>C、P、G 每项任务先口述初步构思过程，再填写问题并完成 Pre 评分。获得本人或 AI 回答后，先口述继续构思过程，再填写最终想法并完成 Post 评分。</li>
+        <li>按 Enter 提交填写内容或发送给 AI。在 C、P、G 模式的口述框按 Enter 可移到本阶段的填写框。输入框内可用 Shift+Enter 换行。</li>
         <li>点击「按铃」或按 ↑／↓ 记录当前时间。输入框内的方向键用于移动光标。F2 可切换任务区的指针显示（部分 Mac 需按 Fn + F2）。</li>
         <li>左箭头可返回当前任务的上一步。「换题重做」使用下一套备用题重新开始当前轮。</li>
       </ol>
@@ -304,9 +306,9 @@
     <script src="experiment-plan.js?v=cpg-combined-1"></script>
     <script src="site-access.js?v=study-1"></script>
     <script src="study-client.js?v=pre-post-1"></script>
-    <script src="app.js?v=pre-post-1"></script>
+    <script src="app.js?v=recall-first-1"></script>
     <script src="prompt-settings.js?v=cpg-combined-1"></script>
-    <script src="task-content-editor.js?v=pre-post-1"></script>
+    <script src="task-content-editor.js?v=recall-first-1"></script>
     <script src="voice.js?v=pre-post-1"></script>
   </body>
 </html>

@@ -147,7 +147,12 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .answer-field:not(.is-hidden) { display: grid; gap: 8px; margin-inline: auto; text-align: start; width: min(100%, 700px); }
 .oral-recall h2, #initialField h2, #finalField h2 { text-align: center; }
 .answer-field textarea { display: block; min-height: 90px; resize: vertical; width: 100%; }
-#initialField textarea, #finalField textarea, .task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) .oral-recall textarea { height: 5.3em; }
+.task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) {
+  gap: clamp(12px, 2vh, 20px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) textarea { height: 5.3em; }
+#aiBellHint { margin-top: var(--space-3); }
 .effort-scale:not(.is-hidden) {
   display: grid;
   gap: clamp(12px, 2vh, 20px);
@@ -177,10 +182,6 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
   .effort-options input:checked + span { outline: 3px solid Highlight; outline-offset: -3px; }
 }
 .effort-options small { color: var(--muted); display: block; font-size: 16px; line-height: 1.5; margin-top: 2px; white-space: nowrap; }
-@media (min-width: 1100px) {
-  .task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .effort-scale { grid-column: 1 / -1; }
-}
 @media (max-width: 460px) {
   .effort-options small { font-size: 14px; }
   .effort-options label:first-child small { text-align: start; }

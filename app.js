@@ -40,7 +40,7 @@ const els = {
   bell: $("#bellButton"), next: $("#nextButton"), previous: $("#previousButton"), refreshMode: $("#refreshMode"),
   taskPanel: $("#taskPanel"), taskContent: $("#taskContent"), taskStimulus: $("#taskStimulus"),
   fullscreen: $("#fullscreenButton"), exit: $("#exitButton"), completion: $("#completion"), aiCard: $("#aiCard"),
-  aiAnswer: $("#aiAnswer"), aiInstruction: $("#aiInstruction"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
+  aiAnswer: $("#aiAnswer"), aiInstruction: $("#aiInstruction"), aiBellHint: $("#aiBellHint"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
   helpDialog: $("#helpDialog"), exitDialog: $("#exitDialog"), reentryDialog: $("#reentryDialog"), restScreen: $("#restScreen")
 };
 
@@ -184,6 +184,7 @@ function updateTaskActions() {
   els.sendAi.disabled = trial.pending || answered || failed;
   els.sendAi.classList.toggle("is-hidden", answered || failed);
   els.aiInstruction.classList.toggle("is-hidden", !answered);
+  els.aiBellHint.classList.toggle("is-hidden", !answered);
   const copy = currentText().instructions;
   els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? copy.retryAi : copy.sendAi;
   els.aiFootnote.textContent = trial.aiError;
@@ -297,8 +298,7 @@ function renderTask() {
 }
 
 function focusTask(phase) {
-  const inputByPhase = { initial: els.initialInput, "ai-response": els.sendAi, "final-idea": els.finalIdea, recall: els.taskReview };
-  const control = inputByPhase[phase];
+  const control = phase === "ai-response" ? els.sendAi : els.taskReview;
   (control && !control.disabled ? control : els.next).focus({ preventScroll: true });
 }
 
@@ -514,7 +514,7 @@ async function enterStudy(data, checkpoint) {
   state.hasUnexportedRecords = Boolean(state.anchors.length);
   const copy = currentText().instructions;
   for (const id of ["humanTitle", "aiTitle", "aiInstruction",
-    "humanBellHint", "finalBellHint"]) {
+    "initialBellHint", "humanBellHint", "aiBellHint", "finalBellHint"]) {
     document.getElementById(id).textContent = copy[id];
   }
 
@@ -800,8 +800,8 @@ document.addEventListener("keydown", event => {
     } else if (enterFields.has(target) && !target.readOnly) {
       event.preventDefault();
       if (!event.repeat) {
-        if (target === els.initialInput && els.initialInput.value.trim() && !els.taskReview.disabled) els.taskReview.focus();
-        else if (target === els.finalIdea && els.finalIdea.value.trim()) els.taskReview.focus();
+        if (target === els.taskReview && state.phase === "initial") els.initialInput.focus();
+        else if (target === els.taskReview && state.phase === "final-idea") els.finalIdea.focus();
         else els.next.click();
       }
     } else if (state.phase === "ai-response" && (target === els.sendAi || target === document.body)) {

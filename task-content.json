@@ -25,6 +25,8 @@
     "initialRequired": "请先填写初步想法。",
     "finalRequired": "请先填写最终想法。",
     "questionBellHint": "请在思考结束后敲铃",
+    "initialBellHint": "请填写完问题后敲铃",
+    "aiBellHint": "请在开始思考和结束思考时各敲铃一次。",
     "humanBellHint": "请回答完成后敲铃",
     "finalBellHint": "请填写完成后敲铃",
     "recallBellHint": "请在口述结束后敲铃",

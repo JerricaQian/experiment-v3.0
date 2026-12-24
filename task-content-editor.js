@@ -28,6 +28,8 @@
     initialRequired: "提问留空时的提示",
     finalRequired: "最终想法留空时的提示",
     questionBellHint: "题目页敲铃提醒",
+    initialBellHint: "初步构思页提问敲铃提醒",
+    aiBellHint: "AI 回复页开始与结束思考敲铃提醒",
     humanBellHint: "H 回答页敲铃提醒",
     finalBellHint: "最终想法敲铃提醒",
     recallBellHint: "口述页敲铃提醒",
