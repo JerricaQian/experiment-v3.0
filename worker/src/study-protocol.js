@@ -92,6 +92,10 @@ export async function prepareStudySchema(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS study_effort (
     trial_id TEXT PRIMARY KEY REFERENCES study_trials(id), ratings TEXT NOT NULL
   )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS study_pre (
+    trial_id TEXT PRIMARY KEY REFERENCES study_trials(id), recall TEXT NOT NULL,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 9)
+  )`).run();
   preparedStudyDatabases.add(db);
 }
 
@@ -126,14 +130,18 @@ async function prepareSessionTables(db, tableExists) {
 }
 
 // Ratings stay outside the task and the previous ideas used to build model input.
-const trialsWithRatings = `SELECT study_trials.*, study_effort.ratings
-  FROM study_trials LEFT JOIN study_effort ON study_effort.trial_id = study_trials.id`;
+const trialsWithRatings = `SELECT study_trials.*, study_effort.ratings,
+    study_pre.recall AS pre_recall, study_pre.rating AS pre_rating
+  FROM study_trials LEFT JOIN study_effort ON study_effort.trial_id = study_trials.id
+  LEFT JOIN study_pre ON study_pre.trial_id = study_trials.id`;
 const nowText = () => new Date().toISOString();
 const publicTrial = row => ({
   id: row.id, position: row.position, attempt: row.attempt, roundId: row.round_id, step: row.step, source: row.source,
   task: JSON.parse(row.task), materials: JSON.parse(row.materials), submissionId: row.submission_id,
   question: row.question, aiStatus: row.ai_status, aiReply: row.ai_reply, aiError: row.ai_error, aiAt: row.ai_at,
-  finalIdea: row.final_idea, recall: row.recall, effort: row.ratings ? JSON.parse(row.ratings) : null,
+  finalIdea: row.final_idea, recall: row.recall, preRecall: row.pre_recall ?? null,
+  effort: row.pre_rating != null ? { ...JSON.parse(row.ratings ?? "{}"), pre: row.pre_rating }
+    : row.ratings ? JSON.parse(row.ratings) : null,
   completedAt: row.completed_at
 });
 
@@ -193,7 +201,7 @@ async function openTrial(db, session, position) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(crypto.randomUUID(), session.id, position, attempt, round.id, step, round.sources[step - 1],
       JSON.stringify(task), JSON.stringify(materials)).run();
-  const row = await db.prepare("SELECT * FROM study_trials WHERE session_id = ? AND position = ? AND attempt = ?")
+  const row = await db.prepare(`${trialsWithRatings} WHERE session_id = ? AND position = ? AND attempt = ?`)
     .bind(session.id, position, attempt).first();
   return { row };
 }
@@ -268,12 +276,16 @@ async function restartSession(db, previous, copy, reply) {
 const checkpointPhases = new Set(["cpg-intro", "mode-intro", "stage", "resting", "question",
   "initial", "human-thinking", "ai-response", "final-idea", "recall"]);
 
+function validRating(score) {
+  return Number.isInteger(score) && score >= 1 && score <= 9;
+}
+
 function validEffort(ratings, source, partial = false) {
   if (!ratings || typeof ratings !== "object" || Array.isArray(ratings)) return false;
-  const expected = source === "independent" ? ["noAi"] : ["noAi", "pre", "post"];
+  const expected = source === "independent" ? ["noAi"] : partial ? ["pre", "post"] : ["post"];
   const fields = Object.keys(ratings);
   return (partial || fields.length === expected.length) && fields.every(key =>
-    expected.includes(key) && Number.isInteger(ratings[key]) && ratings[key] >= 1 && ratings[key] <= 9);
+    expected.includes(key) && validRating(ratings[key]));
 }
 
 function validatedCheckpoint(checkpoint, source) {
@@ -282,9 +294,10 @@ function validatedCheckpoint(checkpoint, source) {
       ![checkpoint.initial, checkpoint.finalIdea, checkpoint.recall].every(value => textWithin(value, maxInputLength))) {
     return null;
   }
+  if (!textWithin(checkpoint.preRecall ?? "", maxInputLength)) return null;
   if (checkpoint.effort !== undefined && !validEffort(checkpoint.effort, source, true)) return null;
   return { phase: checkpoint.phase, seconds: checkpoint.seconds, initial: checkpoint.initial,
-    effort: checkpoint.effort,
+    effort: checkpoint.effort, preRecall: checkpoint.preRecall ?? "",
     finalIdea: checkpoint.finalIdea, recall: checkpoint.recall,
     thinkingStarted: Boolean(checkpoint.thinkingStarted), aiStarted: Boolean(checkpoint.aiStarted) };
 }
@@ -409,16 +422,27 @@ export async function studyRoute(request, env, ctx, protocol) {
     if (trial.source === "independent" || !textWithin(body.question, maxInputLength) || !body.question.trim()) {
       return reply({ error: "请输入本题需要回答的一个问题。" }, 400);
     }
-    if (trial.question !== null) return trial.question === body.question
-      ? reply(publicTrial(trial)) : reply({ error: "本题问题已锁定，请重新载入。" }, 409);
+    if (!validRating(body.pre) || !textWithin(body.preRecall, maxInputLength)) {
+      return reply({ error: "请完成初步构思阶段的 Pre 评分，再提交问题。" }, 400);
+    }
+    const sameSubmission = row => row.question === body.question &&
+      row.pre_recall === body.preRecall && row.pre_rating === body.pre;
+    if (trial.question !== null) return sameSubmission(trial)
+      ? reply(publicTrial(trial)) : reply({ error: "本题问题和 Pre 记录已锁定，请重新载入。" }, 409);
     if (position !== await nextPosition(db, session)) return reply({ error: "当前任务已变更，请重新载入。" }, 409);
     if (makeUserText(JSON.parse(trial.task), JSON.parse(trial.materials), body.question).length > maxInputLength) {
       return reply({ error: "问题及指定材料超出输入上限。实验暂停，请主试核对。" }, 409);
     }
-    await db.prepare("UPDATE study_trials SET question = ?, submission_id = ? WHERE id = ? AND question IS NULL")
-      .bind(body.question, crypto.randomUUID(), trial.id).run();
+    const submission = crypto.randomUUID();
+    const lock = db.prepare("UPDATE study_trials SET question = ?, submission_id = ? WHERE id = ? AND question IS NULL")
+      .bind(body.question, submission, trial.id);
+    // Only the submission that locked the question can record the pre-answer measurements.
+    const savePre = db.prepare(`INSERT INTO study_pre (trial_id, recall, rating)
+      SELECT id, ?, ? FROM study_trials WHERE id = ? AND submission_id = ?`)
+      .bind(body.preRecall, body.pre, trial.id, submission);
+    await db.batch([lock, savePre]);
     const locked = await getTrial();
-    return locked.question === body.question ? reply(publicTrial(locked)) : reply({ error: "本题问题已由另一个页面锁定。" }, 409);
+    return sameSubmission(locked) ? reply(publicTrial(locked)) : reply({ error: "本题已由另一个页面提交，请重新载入。" }, 409);
   }
 
   if (trial.source !== "A" || !trial.question || !submissionId || submissionId !== trial.submission_id) {

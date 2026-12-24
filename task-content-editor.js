@@ -14,12 +14,14 @@
   const caseField = $("#contentCaseField");
   const stageNames = $("#contentStageNames");
   const instructionNames = {
-    initialTitle: "提问页引导语",
+    preInstruction: "初步构思页引导语",
+    assignmentHint: "问题解答分工提示",
     humanTitle: "H 试次继续思考提示",
     aiTitle: "AI 回复页标题",
     aiInstruction: "A 试次继续思考提示",
-    finalTitle: "最终想法页标题",
-    recallTitle: "口述回顾页提示",
+    postInstruction: "继续构思页引导语",
+    recallTitle: "No AI 口述回顾提示",
+    cpgRecallTitle: "CPG 初步构思与继续构思口述提示",
     sendAi: "生成 AI 回复按钮",
     retryAi: "重试 AI 回复按钮",
     waitingAi: "等待 AI 回复时的提示",

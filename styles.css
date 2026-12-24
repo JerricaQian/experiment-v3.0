@@ -145,9 +145,9 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 .task-content :is(h2, .task-hint, .thinking-instruction) { white-space: pre-line; overflow-wrap: anywhere; }
 .round-intro { margin: 0 auto; max-width: 720px; text-align: start; white-space: pre-wrap; }
 .answer-field:not(.is-hidden) { display: grid; gap: 8px; margin-inline: auto; text-align: start; width: min(100%, 700px); }
-.oral-recall h2, #finalField h2 { text-align: center; }
+.oral-recall h2, #initialField h2, #finalField h2 { text-align: center; }
 .answer-field textarea { display: block; min-height: 90px; resize: vertical; width: 100%; }
-#finalField textarea, #finalField:not(.is-hidden) + .oral-recall textarea { height: 5.3em; }
+#initialField textarea, #finalField textarea, .task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) .oral-recall textarea { height: 5.3em; }
 .effort-scale:not(.is-hidden) {
   display: grid;
   gap: clamp(12px, 2vh, 20px);
@@ -178,7 +178,7 @@ input::placeholder, textarea::placeholder { color: #9ca3af; }
 }
 .effort-options small { color: var(--muted); display: block; font-size: 16px; line-height: 1.5; margin-top: 2px; white-space: nowrap; }
 @media (min-width: 1100px) {
-  .task-copy:has(> #finalField:not(.is-hidden)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-copy:has(> :is(#initialField, #finalField):not(.is-hidden)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .effort-scale { grid-column: 1 / -1; }
 }
 @media (max-width: 460px) {

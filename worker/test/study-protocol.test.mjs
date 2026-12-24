@@ -155,12 +155,17 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
     const question = `  本轮问题 R${round.number}-${step}\n原文结尾 `;
     if (formal) {
       assert.equal(trial.task.name, steps[step - 1]);
-      const locked = await simulation.call(`${root}/question`, { ...identity(trial), question });
+      const preData = { preRecall: "初步构思口述", pre: 5 };
+      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question })).status, 400);
+      const locked = await simulation.call(`${root}/question`, { ...identity(trial), question, ...preData });
       assert.equal(locked.status, 200);
       trial = locked.data;
       assert.equal(trial.question, question);
-      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question })).data.submissionId, trial.submissionId);
-      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question: "改写故障测试" })).status, 409);
+      assert.equal(trial.preRecall, preData.preRecall);
+      assert.deepEqual(trial.effort, { pre: 5 });
+      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question, ...preData, pre: 2 })).status, 409);
+      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question, ...preData })).data.submissionId, trial.submissionId);
+      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), ...preData, question: "改写故障测试" })).status, 409);
     }
     if (trial.source === "A") {
       const before = simulation.requests.length;
@@ -183,6 +188,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
         { role: "user", content: makeUserText(trial.task, trial.materials, question) }
       ]);
       assert.equal(actual.store, false);
+      assert.doesNotMatch(actual.messages[1].content, /初步构思口述/);
       assert.doesNotMatch(actual.messages[1].content, /MOCK-S01|模拟模型回复|秘密回顾|未提交草稿/);
       assert.equal(actual.messages[1].content.includes("<已有设计内容>"), step !== 1);
       assert.doesNotMatch(actual.messages[1].content.split("<本轮原话>")[0], /本轮问题/);
@@ -193,7 +199,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
       assert.equal((await simulation.call(`${root}/ai`, identity(trial))).status, 409);
     }
     const mark = { id: crypto.randomUUID(), type: "bell_pressed", phase: "recall", timestamp: "2026-12-24T11:50:00.000+08:00" };
-    const effort = formal ? { noAi: 1, pre: 5, post: 9 } : { noAi: 5 };
+    const effort = formal ? { post: 9 } : { noAi: 5 };
     const save = { ...identity(trial), effort, finalIdea: `正式成果 R${round.number}-${step}\n原文保留 `, recall: "秘密回顾",
       events: [mark, mark] };
     if (position === 0 || position === 7) {
@@ -210,7 +216,8 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
     const archived = await simulation.call(`${root}/save`, save);
     assert.equal(archived.status, 200);
     assert.ok(archived.data.completedAt);
-    assert.deepEqual(archived.data.effort, effort);
+    assert.deepEqual(archived.data.effort, formal ? { pre: 5, post: 9 } : effort);
+    if (formal) assert.equal(archived.data.preRecall, "初步构思口述");
     assert.equal((await simulation.call(`${root}/save`, save)).data.completedAt, archived.data.completedAt);
     if (formal) {
       assert.equal((await simulation.call(`${root}/save`, { ...save, submissionId: "different" })).status, 409);
@@ -218,7 +225,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
   }
   const final = (await simulation.call(root)).data;
   assert.equal(final.completed, 49);
-  assert.equal(final.trials.flatMap(row => Object.values(row.effort)).length, 133);
+  assert.equal(final.trials.flatMap(row => Object.values(row.effort)).length, 91);
   assert.equal(final.events.length, 49);
   assert.equal(simulation.requests.length, 21);
   assert.deepEqual(callsByMode, { C: 7, P: 7, G: 7 });
@@ -237,7 +244,7 @@ test("AI failures retain the locked submission and do not retry or fall back to 
     await simulation.call(`${root}/save`, { ...identity(trial), recall: "", effort: { noAi: 5 }, events: [] });
   }
   const current = (await simulation.call(`${root}/open`, { position: 7 })).data;
-  const locked = (await simulation.call(`${root}/question`, { ...identity(current), question: "  保留原始问题  " })).data;
+  const locked = (await simulation.call(`${root}/question`, { ...identity(current), pre: 7, preRecall: "", question: "  保留原始问题  " })).data;
   await simulation.call(`${root}/ai`, identity(locked));
   await Promise.all(simulation.jobs);
   const recovery = (await simulation.call(`${root}/ai`, identity(locked))).data;
@@ -296,7 +303,7 @@ test("re-entering resumes the latest run while restarting preserves the old reco
   const { data: resumed } = await simulation.call("study", identityFields);
   assert.equal(resumed.id, original.id);
   assert.equal(resumed.completed, 1);
-  assert.deepEqual(resumed.checkpoint, { ...checkpoint, trialId: second.id, id: original.id });
+  assert.deepEqual(resumed.checkpoint, { ...checkpoint, preRecall: "", trialId: second.id, id: original.id });
 
   const nextCopy = structuredClone(original.taskContent.content);
   nextCopy.stages[2] = "新的阶段名称";

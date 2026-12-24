@@ -2,15 +2,11 @@
 
 const taskSeconds = 90;
 const effortQuestions = [
-  { key: "noAi", label: "NO AI", question: "在刚才独立完成设计任务的思考过程中，你投入了多少心理努力?" },
-  { key: "pre", label: "Pre", question: "在刚才形成初步想法和准备提问的思考过程中，你投入了多少心理努力?" },
-  { key: "post", label: "Post", question: "在刚才获得回答后继续构思的过程中，你投入了多少心理努力?" }
+  { key: "noAi", label: "NO AI", question: "在刚才独立完成设计任务的思考过程中，你投入了多少心理努力？" },
+  { key: "pre", label: "Pre", question: "在刚才形成初步想法和准备提问的思考过程中，你投入了多少心理努力？" },
+  { key: "post", label: "Post", question: "在刚才获得回答后继续构思的过程中，你投入了多少心理努力？" }
 ];
 const effortAnchors = { 1: "极低", 5: "中等", 9: "极高" };
-
-function effortItems(trial) {
-  return trial.source === "independent" ? effortQuestions.slice(0, 1) : effortQuestions;
-}
 
 const responseLimit = 1500;
 const timedPhases = new Set(["initial", "human-thinking", "ai-response", "final-idea"]);
@@ -52,7 +48,7 @@ function createAttempt(round, questionSet) {
   return {
     questionSet,
     trials: round.sources.map(source => ({
-      source, initial: "",
+      source, initial: "", preRecall: "",
       aiReply: "", aiReplyAt: "", finalIdea: "", finalIdeaAt: "", recall: "", recallAt: "", effort: {},
       seconds: taskSeconds, thinkingStarted: false, finished: false, pending: false, aiError: ""
     }))
@@ -173,8 +169,12 @@ function updateTaskActions() {
   els.previous.disabled = state.busy || state.phase === currentPath()[0] || trial.pending || trial.finished;
   els.next.disabled = state.busy || trial.pending || (aiPage && !trial.aiReply);
   els.bell.disabled = state.busy;
+  if (state.phase === "initial") {
+    const locked = state.busy || Boolean(trial.record.submissionId);
+    els.initialInput.disabled = els.taskReview.disabled = locked;
+  }
   for (const group of els.effortScale.querySelectorAll("fieldset")) {
-    group.disabled = state.busy || trial.finished;
+    group.disabled = state.busy || trial.finished || (state.phase === "initial" && Boolean(trial.record.submissionId));
   }
   const independent = currentRound().number === 0;
   els.refreshMode.classList.toggle("is-hidden", !independent);
@@ -190,47 +190,44 @@ function updateTaskActions() {
 }
 
 function renderEffortScale(trial) {
-  const items = effortItems(trial);
-  const groups = items.map(({ key, label, question }) => {
-    const field = document.createElement("fieldset");
-    field.disabled = trial.finished || state.busy;
-    const title = document.createElement("legend");
-    if (items.length > 1) {
-      const prefix = document.createElement("strong");
-      prefix.textContent = label;
-      title.append(prefix);
+  const keyForPage = trial.source === "independent" ? "noAi" : state.phase === "initial" ? "pre" : "post";
+  const { key, label, question } = effortQuestions.find(item => item.key === keyForPage);
+  const field = document.createElement("fieldset");
+  field.disabled = trial.finished || state.busy;
+  const title = document.createElement("legend");
+  if (trial.source !== "independent") {
+    const prefix = document.createElement("strong");
+    prefix.textContent = label;
+    title.append(prefix);
+  }
+  title.append(question);
+  const choices = document.createElement("div");
+  choices.className = "effort-options";
+  for (let score = 1; score <= 9; score++) {
+    const option = document.createElement("label");
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = key;
+    radio.value = String(score);
+    radio.checked = trial.effort[key] === score;
+    radio.required = true;
+    const number = document.createElement("span");
+    number.textContent = String(score);
+    option.append(radio, number);
+    if (effortAnchors[score]) {
+      const caption = document.createElement("small");
+      caption.textContent = effortAnchors[score];
+      option.append(caption);
     }
-    title.append(question);
-    const choices = document.createElement("div");
-    choices.className = "effort-options";
-    for (let score = 1; score <= 9; score++) {
-      const option = document.createElement("label");
-      const radio = document.createElement("input");
-      radio.type = "radio";
-      radio.name = key;
-      radio.value = String(score);
-      radio.checked = trial.effort[key] === score;
-      radio.required = true;
-      const number = document.createElement("span");
-      number.textContent = String(score);
-      option.append(radio, number);
-      if (effortAnchors[score]) {
-        const caption = document.createElement("small");
-        caption.textContent = effortAnchors[score];
-        option.append(caption);
-      }
-      choices.append(option);
-    }
-    field.append(title, choices);
-    return field;
-  });
-  els.effortScale.replaceChildren(...groups);
+    choices.append(option);
+  }
+  field.append(title, choices);
+  els.effortScale.replaceChildren(field);
 }
 
 function focusMissingEffort() {
-  const missing = [...els.effortScale.querySelectorAll("fieldset")]
-    .find(field => !field.querySelector("input:checked"));
-  if (!missing) return false;
+  const missing = els.effortScale.querySelector("fieldset");
+  if (!missing || missing.querySelector("input:checked")) return false;
   missing.scrollIntoView({ block: "nearest" });
   missing.querySelector("input").focus({ preventScroll: true });
   return true;
@@ -246,7 +243,8 @@ function renderTask() {
   const humanPage = phase === "human-thinking";
   const initialPage = phase === "initial";
   const finalPage = phase === "final-idea";
-  const recallPage = finalPage || phase === "recall";
+  const prePage = initialPage && (!trial.record.submissionId || trial.record.preRecall != null);
+  const recallPage = prePage || finalPage || phase === "recall";
   const copy = currentText().instructions;
   const modeHint = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
   const introPage = phase === "mode-intro" || phase === "cpg-intro";
@@ -264,6 +262,7 @@ function renderTask() {
   els.modeQuestionHint.textContent = plainIntro(modeHint);
   els.modeQuestionHint.classList.toggle("is-hidden", !modeHint);
   els.recallBellHint.textContent = copy.recallBellHint;
+  $("#recallTitle").textContent = finalPage || prePage ? copy.cpgRecallTitle : copy.recallTitle;
   if (introPage) renderIntro(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeHint || copy.noAiIntro);
   els.roundIntro.classList.toggle("is-hidden", !introPage);
   const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
@@ -286,8 +285,8 @@ function renderTask() {
   els.initialInput.value = trial.initial;
   els.finalIdea.disabled = !finalPage || trial.finished;
   els.finalIdea.value = trial.finalIdea;
-  els.taskReview.disabled = !recallPage || trial.finished;
-  els.taskReview.value = trial.recall;
+  els.taskReview.disabled = !recallPage || trial.finished || (prePage && Boolean(trial.record.submissionId));
+  els.taskReview.value = prePage ? trial.preRecall : trial.recall;
   els.initialThought.textContent = trial.initial;
   els.aiAnswer.textContent = aiPage ? trial.aiReply : "";
   els.taskStimulus.scrollTop = 0;
@@ -314,6 +313,9 @@ function enterPhase(phase, anchor = phaseAnchors[phase]) {
   stopTimer();
   state.phase = phase;
   logAnchor(anchor);
+  if (phase === "initial" && !currentTrial().record.submissionId && !eventsForTrial(currentTrial()).some(event => event.type === "pre_recall_shown")) {
+    logAnchor("pre_recall_shown");
+  }
   if (phase === "final-idea" && !eventsForTrial(currentTrial()).some(event => event.type === "oral_recall_shown")) {
     logAnchor("oral_recall_shown");
   }
@@ -371,15 +373,18 @@ async function advanceTask() {
     els.finalIdea.focus();
     return;
   }
-  if ((phase === "final-idea" || phase === "recall") && !trial.finished && focusMissingEffort()) {
+  const needsPre = phase === "initial" && !trial.record.submissionId;
+  if ((needsPre || phase === "final-idea" || phase === "recall") && !trial.finished && focusMissingEffort()) {
     toast("请完成心理努力评分后再进入下一项。");
     return;
   }
   const next = nextPhase();
   if (next) {
-    if (phase === "initial" && !trial.record.submissionId) {
+    if (needsPre) {
       await runStudyAction(async () => {
-        updateTrial(trial, await studyAction("question", { ...trialData(trial), question: trial.initial }));
+        updateTrial(trial, await studyAction("question", { ...trialData(trial), question: trial.initial,
+          preRecall: trial.preRecall, pre: trial.effort.pre }));
+        logAnchor("pre_submitted");
         logAnchor("initial_submitted");
         enterPhase(next);
       });
@@ -393,12 +398,14 @@ async function advanceTask() {
     if (!trial.finished) {
       const anchors = new Set(eventsForTrial(trial).map(event => event.type));
       if (phase === "final-idea") {
+        if (!anchors.has("post_submitted")) logAnchor("post_submitted");
         if (!anchors.has("final_idea_submitted")) logAnchor("final_idea_submitted");
         if (!anchors.has("thinking_ended")) logAnchor("thinking_ended");
       }
       if (!anchors.has("trial_completed")) logAnchor("trial_completed");
       const record = await studyAction("save", { ...trialData(trial), finalIdea: trial.finalIdea,
-        recall: trial.recall, effort: trial.effort, events: eventsForTrial(trial) });
+        recall: trial.recall, effort: phase === "final-idea" ? { post: trial.effort.post } : { noAi: trial.effort.noAi },
+        events: eventsForTrial(trial) });
       updateTrial(trial, record);
     }
     const nextPosition = positionOfTrial() + 1;
@@ -506,10 +513,14 @@ async function enterStudy(data, checkpoint) {
   $("#headerExport").disabled = !state.anchors.length;
   state.hasUnexportedRecords = Boolean(state.anchors.length);
   const copy = currentText().instructions;
-  for (const id of ["initialTitle", "humanTitle", "aiTitle", "aiInstruction", "finalTitle", "recallTitle",
+  for (const id of ["humanTitle", "aiTitle", "aiInstruction",
     "humanBellHint", "finalBellHint"]) {
     document.getElementById(id).textContent = copy[id];
   }
+
+  $("#initialTitle").textContent = copy.preInstruction;
+  $("#assignmentHint").textContent = copy.assignmentHint;
+  $("#finalTitle").textContent = copy.postInstruction;
 
   if (completed) {
     completeExperiment();
@@ -653,12 +664,16 @@ function exportData() {
         for (const event of eventsForTrial(trial)) lines.push(`${event.timestamp}  ${event.type} · ${event.phase} · ${event.id}`);
         if (round.number) {
           lines.push("", `提交标识：${record.submissionId ?? ""}`, "【锁定问题】", trial.initial);
+          lines.push("【Pre · 初步构思口述】", trial.preRecall, `Pre：${trial.effort.pre ?? "未记录"}`);
           if (trial.source === "A") lines.push("【AI 回答】", trial.aiReplyAt, trial.aiReply, trial.aiError);
           lines.push("【最终想法】", trial.finalIdea);
         }
-        lines.push("【口述回顾】", trial.recall, "【心理努力评分】1-极低，5-中等，9-极高");
-        for (const item of effortItems(trial)) {
-          lines.push(`${item.label}：${trial.effort[item.key] ?? "未记录"}`);
+        lines.push(round.number ? "【Post · 继续构思口述】" : "【口述回顾】", trial.recall, "【心理努力评分】1-极低，5-中等，9-极高");
+        if (round.number) {
+          lines.push(`Post：${trial.effort.post ?? "未记录"}`);
+          if (trial.effort.noAi != null) lines.push(`NO AI（旧版）：${trial.effort.noAi}`);
+        } else {
+          lines.push(`NO AI：${trial.effort.noAi ?? "未记录"}`);
         }
         lines.push(`归档时间：${record.completedAt ?? ""}`);
       }
@@ -700,7 +715,8 @@ els.finalIdea.addEventListener("input", () => {
 });
 els.taskReview.addEventListener("input", () => {
   const trial = currentTrial();
-  trial.recall = els.taskReview.value;
+  if (state.phase === "initial") trial.preRecall = els.taskReview.value;
+  else trial.recall = els.taskReview.value;
   state.hasUnexportedRecords = true;
   rememberStudy();
 });
@@ -784,7 +800,8 @@ document.addEventListener("keydown", event => {
     } else if (enterFields.has(target) && !target.readOnly) {
       event.preventDefault();
       if (!event.repeat) {
-        if (target === els.finalIdea && els.finalIdea.value.trim()) els.taskReview.focus();
+        if (target === els.initialInput && els.initialInput.value.trim() && !els.taskReview.disabled) els.taskReview.focus();
+        else if (target === els.finalIdea && els.finalIdea.value.trim()) els.taskReview.focus();
         else els.next.click();
       }
     } else if (state.phase === "ai-response" && (target === els.sendAi || target === document.body)) {
