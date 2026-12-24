@@ -109,6 +109,9 @@ export async function prepareStudySchema(db) {
     trial_id TEXT PRIMARY KEY REFERENCES study_trials(id), recall TEXT NOT NULL,
     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 9)
   )`).run();
+  await db.prepare(`CREATE TABLE IF NOT EXISTS study_human_answers (
+    trial_id TEXT PRIMARY KEY REFERENCES study_trials(id), answer TEXT NOT NULL, answered_at TEXT NOT NULL
+  )`).run();
   preparedStudyDatabases.add(db);
 }
 
@@ -144,13 +147,16 @@ async function prepareSessionTables(db, tableExists) {
 
 // Ratings stay outside the task and the previous ideas used to build model input.
 const trialsWithRatings = `SELECT study_trials.*, study_effort.ratings,
-    study_pre.recall AS pre_recall, study_pre.rating AS pre_rating
+    study_pre.recall AS pre_recall, study_pre.rating AS pre_rating,
+    study_human_answers.answer AS human_answer, study_human_answers.answered_at AS human_at
   FROM study_trials LEFT JOIN study_effort ON study_effort.trial_id = study_trials.id
-  LEFT JOIN study_pre ON study_pre.trial_id = study_trials.id`;
+  LEFT JOIN study_pre ON study_pre.trial_id = study_trials.id
+  LEFT JOIN study_human_answers ON study_human_answers.trial_id = study_trials.id`;
 const nowText = () => new Date().toISOString();
 const publicTrial = row => ({
   id: row.id, position: row.position, attempt: row.attempt, roundId: row.round_id, step: row.step, source: row.source,
   task: JSON.parse(row.task), materials: JSON.parse(row.materials), submissionId: row.submission_id,
+  humanAnswer: row.human_answer ?? null, humanAt: row.human_at ?? null,
   question: row.question, aiStatus: row.ai_status, aiReply: row.ai_reply, aiError: row.ai_error, aiAt: row.ai_at,
   finalIdea: row.final_idea, recall: row.recall, preRecall: row.pre_recall ?? null,
   effort: row.pre_rating != null ? { ...JSON.parse(row.ratings ?? "{}"), pre: row.pre_rating }
@@ -307,9 +313,11 @@ function validatedCheckpoint(checkpoint, source) {
       ![checkpoint.initial, checkpoint.finalIdea, checkpoint.recall].every(value => textWithin(value, maxInputLength))) {
     return null;
   }
+  if (source === "H" && !textWithin(checkpoint.humanAnswer ?? "", maxInputLength)) return null;
   if (!textWithin(checkpoint.preRecall ?? "", maxInputLength)) return null;
   if (checkpoint.effort !== undefined && !validEffort(checkpoint.effort, source, true)) return null;
   return { phase: checkpoint.phase, seconds: checkpoint.seconds, initial: checkpoint.initial,
+    ...(source === "H" ? { humanAnswer: checkpoint.humanAnswer ?? "" } : {}),
     effort: checkpoint.effort, preRecall: checkpoint.preRecall ?? "",
     finalIdea: checkpoint.finalIdea, recall: checkpoint.recall,
     thinkingStarted: Boolean(checkpoint.thinkingStarted), aiStarted: Boolean(checkpoint.aiStarted) };
@@ -317,7 +325,7 @@ function validatedCheckpoint(checkpoint, source) {
 
 export async function studyRoute(request, env, ctx, protocol) {
   const path = new URL(request.url).pathname;
-  const match = /^\/api\/study(?:\/([0-9a-f-]{36})(?:\/(open|question|ai|status|save|log|reserve|restart))?)?$/.exec(path);
+  const match = /^\/api\/study(?:\/([0-9a-f-]{36})(?:\/(open|question|human|ai|status|save|log|reserve|restart))?)?$/.exec(path);
   const reply = protocol.reply;
   const db = env.PROMPTS_DB;
   if (!match) return reply({ error: "无效的实验地址。" }, 404);
@@ -414,6 +422,9 @@ export async function studyRoute(request, env, ctx, protocol) {
     if (trial.completed_at) return reply(publicTrial(trial));
     if (position !== await nextPosition(db, session) ||
         (position < 7 && trial.attempt !== session.no_ai_attempt)) return reply({ error: "当前任务已变更，请重新载入。" }, 409);
+    if (trial.source === "H" && !trial.human_answer) {
+      return reply({ error: "请先填写并提交本人回答。" }, 409);
+    }
     if (!textWithin(body.recall, 12000) || (trial.source !== "independent" &&
         (!trial.question || !textWithin(body.finalIdea, maxInputLength) || !body.finalIdea.trim())) ||
         (trial.source === "A" && trial.ai_status !== "answered")) {
@@ -456,6 +467,23 @@ export async function studyRoute(request, env, ctx, protocol) {
     await db.batch([lock, savePre]);
     const locked = await getTrial();
     return sameSubmission(locked) ? reply(publicTrial(locked)) : reply({ error: "本题已由另一个页面提交，请重新载入。" }, 409);
+  }
+
+  if (action === "human") {
+    if (trial.source !== "H" || !trial.question || !submissionId || submissionId !== trial.submission_id) {
+      return reply({ error: "本人回答与当前 H 试次的锁定问题不匹配。" }, 409);
+    }
+    if (!textWithin(body.humanAnswer, maxInputLength) || !body.humanAnswer.trim()) {
+      return reply({ error: `请填写本人回答，最多 ${maxInputLength} 字。` }, 400);
+    }
+    // A retried submit can read back the first answer, but cannot replace it.
+    await db.prepare(`INSERT OR IGNORE INTO study_human_answers (trial_id, answer, answered_at)
+      SELECT id, ?, ? FROM study_trials WHERE id = ? AND submission_id = ? AND completed_at IS NULL`)
+      .bind(body.humanAnswer, nowText(), trial.id, submissionId).run();
+    const locked = await getTrial();
+    return locked.human_answer === body.humanAnswer
+      ? reply(publicTrial(locked))
+      : reply({ error: "已有其他页面提交了本人回答，请重新载入场次。" }, 409);
   }
 
   if (trial.source !== "A" || !trial.question || !submissionId || submissionId !== trial.submission_id) {

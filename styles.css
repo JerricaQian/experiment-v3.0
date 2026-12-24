@@ -231,6 +231,9 @@ body:has(.workspace:not(.is-hidden)) .workspace-heading {
   .effort-options label:last-child small { text-align: end; }
 }
 .response-text { border: 1px solid var(--line); margin-block: var(--space-3); overflow-wrap: anywhere; padding: 14px; text-align: start; white-space: pre-wrap; }
+#humanThinking .response-text { max-height: 24dvh; overflow-y: auto; }
+#humanThinking textarea { display: block; line-height: 1.5; min-height: 88px; }
+#humanBellHint { margin-top: var(--space-2); }
 .response-text:empty { display: none; }
 .task-actions { border-top: 1px solid var(--black); display: grid; gap: var(--space-2); grid-template-columns: 44px 44px max-content minmax(0, 1fr) max-content; padding: clamp(4px, .8dvh, 10px); }
 .task-actions .button { min-height: 38px; }
@@ -246,7 +249,7 @@ body:has(.workspace:not(.is-hidden)) .workspace-heading {
 .voice-button:hover { opacity: .8; }
 .voice-button.is-listening { color: #fff; background: #b91c1c; border-color: #b91c1c; }
 .voice-button:disabled { opacity: .35; cursor: not-allowed; }
-.chat-actions { align-items: center; display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-3); }
+.chat-actions:not(.is-hidden) { align-items: center; display: flex; gap: var(--space-2); justify-content: center; margin-top: var(--space-3); }
 .chat-actions .ai-footnote { margin: 0; }
 .chat-actions .ai-footnote:empty { display: none; }
 

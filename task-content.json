@@ -14,6 +14,7 @@
     "assignmentHint": "提交问题后，系统将告知本次由你自己回答，还是由 AI 回答。",
     "postInstruction": "根据自己的判断继续思考，形成最终的设计想法。",
     "initialTitle": "填写初步想法",
+    "humanRequired": "请先填写本人回答。",
     "humanTitle": "请自行回答刚刚锁定的问题",
     "humanReflectionTitle": "请根据初步想法继续思考",
     "humanReflectionBellHint": "请在开始思考和结束思考时各敲铃一次。",

@@ -34,6 +34,8 @@ function studyAction(action, data) {
 function updateTrial(trial, record) {
   trial.record = record;
   if (record.question !== null) trial.initial = record.question;
+  if (record.humanAnswer != null) trial.humanAnswer = record.humanAnswer;
+  trial.humanAnswerAt = record.humanAt ? beijingTimestamp(Date.parse(record.humanAt)) : "";
   trial.aiReply = record.aiReply ?? "";
   trial.aiReplyAt = record.aiAt ? beijingTimestamp(Date.parse(record.aiAt)) : "";
   trial.aiError = record.aiError ?? "";
@@ -56,6 +58,7 @@ function captureStudyCheckpoint(active) {
   const trial = currentTrial();
   return {
     id: state.study.id, active, trialId: trial.record.id, phase: state.phase,
+    ...(trial.source === "H" ? { humanAnswer: trial.humanAnswer } : {}),
     initial: trial.initial, preRecall: trial.preRecall, finalIdea: trial.finalIdea, recall: trial.recall, effort: trial.effort,
     seconds: trial.seconds, thinkingStarted: trial.thinkingStarted, aiStarted: trial.pending || trial.recovering,
     events: state.anchors.filter(event => event.trialId === trial.record.id)
@@ -112,6 +115,7 @@ function restoreTrialPage(checkpoint) {
       trial.initial = checkpoint.initial;
       trial.preRecall = checkpoint.preRecall ?? "";
     }
+    if (trial.source === "H" && !record.humanAnswer) trial.humanAnswer = checkpoint.humanAnswer ?? "";
     if (record.finalIdea === null) trial.finalIdea = checkpoint.finalIdea;
     if (record.recall === null) trial.recall = checkpoint.recall;
     if (!trial.finished && checkpoint.effort) {
@@ -121,8 +125,12 @@ function restoreTrialPage(checkpoint) {
     trial.seconds = checkpoint.seconds;
     trial.thinkingStarted = checkpoint.thinkingStarted;
     trial.recovering = Boolean(checkpoint.aiStarted && record.aiStatus === "unused");
+    // Older checkpoints may already be past the H page without a typed answer.
+    if (trial.source === "H" && !trial.finished && !record.humanAnswer &&
+        (phase === "human-reflection" || phase === "final-idea")) return "human-thinking";
     return phase;
   }
+  if (trial.source === "H" && record.humanAnswer) return "human-reflection";
   if (record.question) return trial.source === "A" ? "ai-response" : "human-thinking";
   return null;
 }
