@@ -35,10 +35,12 @@
         assignmentHint: "提问框下方 · 回答分工", initialRequired: "未填问题时的弹出提示" }],
       ["CPG · H 本人回答页", "提交问题后，本人回答的试次。", {
         humanTitle: "已提交问题上方", humanBellHint: "已提交问题下方 · 敲铃提醒" }],
+      ["CPG · H 继续思考页", "仅限 H 试次，位于本人回答页之后、最终想法页之前。", {
+        humanReflectionTitle: "页面中央 · 思考提示", humanReflectionBellHint: "思考提示下方 · 敲铃提醒" }],
       ["CPG · A AI 回答页", "提交问题后，AI 回答的试次。", {
         aiTitle: "问题和回复上方的标题", sendAi: "生成回答按钮", waitingAi: "生成中 · 按钮文字",
         retryAi: "重试按钮", aiInstruction: "收到回复后 · 回复下方的思考提示", aiBellHint: "思考提示下方 · 敲铃提醒" }],
-      ["CPG · 最终想法页", "本人或 AI 回答后，口述框下方的最终想法区。", {
+      ["CPG · 最终想法页", "继续思考后，口述框下方的最终想法区。", {
         postInstruction: "最终想法框上方", finalBellHint: "最终想法框下方 · 敲铃提醒", finalRequired: "未填最终想法时的弹出提示" }],
       ["CPG · 两页共用的口述框", "初步构思页和最终想法页的第一个输入框上方。", { cpgRecallTitle: "口述框标题" }],
       ["所有模式 · 口述框下方", "No AI 口述页、CPG 初步构思页和最终想法页共用。", { recallBellHint: "口述框下方 · 敲铃提醒" }]

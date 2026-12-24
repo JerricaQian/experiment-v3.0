@@ -24,8 +24,8 @@ function fullQuestionText(question) {
 function trialPath(mode, source) {
   const start = ["stage", "resting", "question"];
   if (mode === "no-ai") return [...start, "recall"];
-  const thinking = source === "H" ? "human-thinking" : "ai-response";
-  return [...start, "initial", thinking, "final-idea"];
+  const response = source === "H" ? ["human-thinking", "human-reflection"] : ["ai-response"];
+  return [...start, "initial", ...response, "final-idea"];
 }
 
 const introBoldPattern = /\*\*([\s\S]+?)\*\*/g;

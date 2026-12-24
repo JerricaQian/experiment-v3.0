@@ -1,9 +1,13 @@
 import defaultTaskContent from "../../task-content.json" with { type: "json" };
 import schedule from "../../study-schedule.json" with { type: "json" };
 
-// Older releases used each mode introduction on the question page as well.
 export function taskInstructions(saved = {}) {
   const copy = { ...defaultTaskContent.instructions, ...saved };
+  // The previous default used the reflection instruction as the answer page heading.
+  if (saved.humanReflectionTitle == null && saved.humanTitle === copy.humanReflectionTitle) {
+    copy.humanTitle = defaultTaskContent.instructions.humanTitle;
+  }
+  // Older releases used each mode introduction on the question page as well.
   for (const mode of ["C", "P", "G"]) {
     copy[`questionHint${mode}`] = saved[`questionHint${mode}`] ?? copy[`mode${mode}`];
   }
@@ -283,7 +287,7 @@ async function restartSession(db, previous, copy, reply) {
 }
 
 const checkpointPhases = new Set(["cpg-intro", "mode-intro", "stage", "resting", "question",
-  "initial", "human-thinking", "ai-response", "final-idea", "recall"]);
+  "initial", "human-thinking", "human-reflection", "ai-response", "final-idea", "recall"]);
 
 function validRating(score) {
   return Number.isInteger(score) && score >= 1 && score <= 9;

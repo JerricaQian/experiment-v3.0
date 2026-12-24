@@ -9,11 +9,12 @@ const effortQuestions = [
 const effortAnchors = { 1: "极低", 5: "中等", 9: "极高" };
 
 const responseLimit = 1500;
-const timedPhases = new Set(["initial", "human-thinking", "ai-response", "final-idea"]);
+const timedPhases = new Set(["initial", "human-thinking", "human-reflection", "ai-response", "final-idea"]);
 const phaseAnchors = {
   "cpg-intro": "cpg_intro_shown", "mode-intro": "mode_intro_shown",
   stage: "stage_shown", resting: "rest_started", question: "rest_ended", recall: "oral_recall_shown",
   initial: "initial_opened", "human-thinking": "human_thinking_opened",
+  "human-reflection": "human_reflection_opened",
   "ai-response": "ai_response_opened", "final-idea": "final_idea_opened"
 };
 
@@ -34,7 +35,8 @@ const els = {
   stageView: $("#stageView"), stageTitle: $("#stageTitle"), questionView: $("#questionView"),
   oralRecall: $("#oralRecall"), taskReview: $("#taskReview"), effortScale: $("#effortScale"),
   initialField: $("#initialField"),
-  initialInput: $("#initialInput"), humanThinking: $("#humanThinking"), initialThought: $("#initialThought"),
+  initialInput: $("#initialInput"), humanThinking: $("#humanThinking"),
+  humanReflection: $("#humanReflection"), initialThought: $("#initialThought"),
   finalField: $("#finalField"), finalIdea: $("#finalIdea"), timer: $("#timer"), taskTimer: $("#taskTimer"),
   progress: $("#progressIndicator"), progressBar: $("#progressBar"), stepper: $("#stepper"),
   bell: $("#bellButton"), next: $("#nextButton"), previous: $("#previousButton"), refreshMode: $("#refreshMode"),
@@ -210,6 +212,7 @@ function renderEffortScale(trial) {
     radio.type = "radio";
     radio.name = key;
     radio.value = String(score);
+    radio.setAttribute("aria-keyshortcuts", String(score));
     radio.checked = trial.effort[key] === score;
     radio.required = true;
     const number = document.createElement("span");
@@ -269,7 +272,8 @@ function renderTask() {
   if (introPage) renderIntro(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeIntro || copy.noAiIntro);
   els.roundIntro.classList.toggle("is-hidden", !introPage);
   const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
-    initial: "initialTitle", "human-thinking": "humanTitle", "ai-response": "aiTitle",
+    initial: "initialTitle", "human-thinking": "humanTitle", "human-reflection": "humanReflectionTitle",
+    "ai-response": "aiTitle",
     "final-idea": "finalTitle", recall: "recallTitle" };
   els.taskPanel.setAttribute("aria-labelledby", titles[phase]);
   els.restScreen.classList.toggle("is-hidden", !resting);
@@ -283,6 +287,7 @@ function renderTask() {
   els.aiCard.classList.toggle("is-hidden", !aiPage);
   els.initialField.classList.toggle("is-hidden", !initialPage);
   els.humanThinking.classList.toggle("is-hidden", !humanPage);
+  els.humanReflection.classList.toggle("is-hidden", phase !== "human-reflection");
   els.finalField.classList.toggle("is-hidden", !finalPage);
   els.initialInput.disabled = !initialPage || Boolean(trial.record.submissionId);
   els.initialInput.value = trial.initial;
@@ -377,7 +382,7 @@ async function advanceTask() {
   }
   const needsPre = phase === "initial" && !trial.record.submissionId;
   if ((needsPre || phase === "final-idea" || phase === "recall") && !trial.finished && focusMissingEffort()) {
-    toast("请完成心理努力评分后再进入下一项。");
+    toast("请按数字键 1–9 或点击量表评分。");
     return;
   }
   const next = nextPhase();
@@ -515,7 +520,7 @@ async function enterStudy(data, checkpoint) {
   $("#headerExport").disabled = !state.anchors.length;
   state.hasUnexportedRecords = Boolean(state.anchors.length);
   const copy = currentText().instructions;
-  for (const id of ["humanTitle", "aiTitle", "aiInstruction",
+  for (const id of ["humanTitle", "humanReflectionTitle", "humanReflectionBellHint", "aiTitle", "aiInstruction",
     "initialBellHint", "humanBellHint", "aiBellHint", "finalBellHint"]) {
     document.getElementById(id).textContent = copy[id];
   }
@@ -795,6 +800,17 @@ document.addEventListener("keydown", event => {
 
   if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || els.helpDialog.open || els.exitDialog.open) return;
   const target = event.target;
+  if (/^[1-9]$/.test(event.key) && !els.effortScale.classList.contains("is-hidden") &&
+      !target.closest("textarea, select, [contenteditable], input:not([type=radio])")) {
+    const option = els.effortScale.querySelector(`input[value="${event.key}"]:enabled`);
+    if (!option) return;
+    event.preventDefault();
+    if (!event.repeat) {
+      option.focus();
+      option.click();
+    }
+    return;
+  }
   if (event.key === "Enter") {
     if (els.effortScale.contains(target)) {
       event.preventDefault();
