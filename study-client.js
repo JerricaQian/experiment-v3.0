@@ -1,0 +1,109 @@
+"use strict";
+
+const studyCheckpointKey = "fieldwork:study:" + location.pathname;
+const formalStepNames = ["情境构建", "问题定义", "概念生成", "类比推理", "突变", "反思", "合成"];
+
+function studyRequest(path, data) {
+  const options = { signal: AbortSignal.timeout(14000) };
+  if (data !== undefined) {
+    options.method = "POST";
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(data);
+  }
+  return requestExperimentApi(path, options);
+}
+
+function positionOfTrial() {
+  return state.roundIndex * stages.length + state.stageIndex;
+}
+
+function trialData(trial) {
+  const { id, position, roundId, step, submissionId } = trial.record;
+  return { trialId: id, position, roundId, step, submissionId };
+}
+
+function studyAction(action, data) {
+  return studyRequest(`study/${state.study.id}/${action}`, data);
+}
+
+function updateTrial(trial, record) {
+  trial.record = record;
+  if (record.question !== null) trial.initial = record.question;
+  trial.aiReply = record.aiReply ?? "";
+  trial.aiReplyAt = record.aiAt ? beijingTimestamp(Date.parse(record.aiAt)) : "";
+  trial.aiError = record.aiError ?? "";
+  trial.finished = Boolean(record.completedAt);
+  if (record.finalIdea !== null) trial.finalIdea = record.finalIdea;
+  if (record.recall !== null) trial.recall = record.recall;
+}
+
+function readStudyCheckpoint() {
+  try {
+    return JSON.parse(sessionStorage.getItem(studyCheckpointKey));
+  } catch {
+    return null;
+  }
+}
+
+function rememberStudy(active = true) {
+  if (!state.study || !currentTrial()?.record) return;
+  const trial = currentTrial();
+  const draft = {
+    id: state.study.id, active, trialId: trial.record.id, phase: state.phase,
+    initial: trial.initial, finalIdea: trial.finalIdea, recall: trial.recall,
+    seconds: trial.seconds, thinkingStarted: trial.thinkingStarted, aiStarted: trial.pending || trial.recovering,
+    events: state.anchors.filter(event => event.trialId === trial.record.id)
+  };
+  try { sessionStorage.setItem(studyCheckpointKey, JSON.stringify(draft)); } catch { /* The server retains submitted records. */ }
+}
+
+function eventsForTrial(trial) {
+  return state.anchors.filter(event => event.trialId === trial.record.id);
+}
+
+function saveEvents(trial = currentTrial()) {
+  return studyAction("log", { ...trialData(trial), events: eventsForTrial(trial) });
+}
+
+async function openPosition(position) {
+  const record = await studyAction("open", { position });
+  state.roundIndex = Math.floor(position / stages.length);
+  state.stageIndex = position % stages.length;
+  updateTrial(currentTrial(), record);
+}
+
+function restoreStudyRecords(data, checkpoint) {
+  state.study = data;
+  state.participantId = data.participantId;
+  state.rounds = data.rounds.map(round => {
+    const sets = round.number === 0
+      ? [round.questionSet, ...reserveQuestionSets.slice(0, data.noAiAttempt).map(set => set.id)]
+      : [round.questionSet];
+    return { ...round, attempts: sets.map(id => createAttempt(round, questionSets.find(set => set.id === id))) };
+  });
+  for (const record of data.trials) {
+    const round = state.rounds[Math.floor(record.position / stages.length)];
+    updateTrial(round.attempts[record.attempt].trials[record.step - 1], record);
+  }
+  const events = new Map(data.events.map(event => [event.id, event]));
+  if (checkpoint?.id === data.id) {
+    for (const event of checkpoint.events ?? []) events.set(event.id, event);
+  }
+  state.anchors = [...events.values()];
+}
+
+function restoreTrialPage(checkpoint) {
+  const trial = currentTrial();
+  const record = trial.record;
+  if (checkpoint?.trialId === record.id && currentPath().includes(checkpoint.phase)) {
+    if (!record.submissionId) trial.initial = checkpoint.initial;
+    if (record.finalIdea === null) trial.finalIdea = checkpoint.finalIdea;
+    if (record.recall === null) trial.recall = checkpoint.recall;
+    trial.seconds = checkpoint.seconds;
+    trial.thinkingStarted = checkpoint.thinkingStarted;
+    trial.recovering = Boolean(checkpoint.aiStarted && record.aiStatus === "unused");
+    return checkpoint.phase;
+  }
+  if (record.question) return trial.source === "A" ? "ai-response" : "human-thinking";
+  return null;
+}

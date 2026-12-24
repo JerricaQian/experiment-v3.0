@@ -10,6 +10,7 @@ const files = [
   "prompt-settings.js",
   "task-content-editor.js",
   "site-access.js",
+  "study-client.js",
   "styles.css",
   "voice.js"
 ];

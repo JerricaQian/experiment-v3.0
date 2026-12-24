@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import worker from "../src/index.js";
+import schedule from "../../study-schedule.json" with { type: "json" };
+import defaultTaskContent from "../../task-content.json" with { type: "json" };
+import { allowedSteps, auditTaskReferences, makeUserText, scheduleFor, steps } from "../src/study-protocol.js";
+
+const origin = "https://example.test";
+const password = "local-test-password";
+const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+const originalPrompts = Object.fromEntries([...source.matchAll(/^  ([CPG]): \{ role: `([\s\S]*?)`, format: "" \}/gm)]
+  .map(([, mode, prompt]) => [mode, prompt]));
+
+function fixture(modelResponse) {
+  const storage = new DatabaseSync(":memory:");
+  let failArchive = false;
+  const db = {
+    prepare(sql) {
+      const query = values => ({
+        sql,
+        bind: (...args) => query(args),
+        first: async () => storage.prepare(sql).get(...values) ?? null,
+        all: async () => ({ results: storage.prepare(sql).all(...values) }),
+        run: () => storage.prepare(sql).run(...values)
+      });
+      return query([]);
+    },
+    async batch(queries) {
+      storage.exec("BEGIN");
+      try {
+        for (const query of queries) {
+          if (failArchive && query.sql.includes("UPDATE study_trials SET final_idea")) {
+            failArchive = false;
+            throw new Error("simulated write failure");
+          }
+          query.run();
+        }
+        storage.exec("COMMIT");
+      } catch (error) {
+        storage.exec("ROLLBACK");
+        throw error;
+      }
+    }
+  };
+  const env = { ALLOWED_ORIGIN: origin, SITE_PASSWORD: password, OPENAI_API_KEY: "local-model-stub", PROMPTS_DB: db };
+  const jobs = [];
+  const requests = [];
+  const mock = async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    await new Promise(resolve => setImmediate(resolve));
+    return modelResponse(requests.length);
+  };
+  let token;
+  async function call(path, body) {
+    const request = new Request(`https://worker.test/api/${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { Origin: origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+    const result = await worker.fetch(request, env, { waitUntil: job => jobs.push(job) });
+    return { status: result.status, data: await result.json() };
+  }
+  return { storage, requests, jobs, mock, call, failNextArchive() { failArchive = true; },
+    async authenticate() { token = (await call("site-access", { password })).data.token; } };
+}
+
+function identity(row) {
+  return { position: row.position, trialId: row.id, roundId: row.roundId, step: row.step, submissionId: row.submissionId };
+}
+
+test("the 36 source schedules have six different materials, two rounds per mode and complementary sources", () => {
+  assert.equal(Object.keys(schedule).length, 36);
+  for (let number = 1; number <= 36; number++) {
+    const plan = scheduleFor(number, "session");
+    assert.equal(plan.cycle, 1);
+    assert.equal(plan.rounds[0].mode, "no-ai");
+    assert.ok(plan.rounds[0].sources.every(source => source === "independent"));
+    const formal = plan.rounds.slice(1);
+    assert.equal(new Set(formal.map(round => round.material)).size, 6);
+    for (const mode of ["C", "P", "G"]) {
+      const [first, second, ...extra] = formal.filter(round => round.mode === mode);
+      assert.ok(first && second && extra.length === 0);
+      assert.equal(first.sources.length, 7);
+      assert.ok(first.sources.every((source, index) => source !== second.sources[index]));
+    }
+  }
+  assert.equal(scheduleFor(37, "session").cycle, 2);
+  assert.equal(scheduleFor(37, "session").scheduleId, "S01");
+  assert.deepEqual(scheduleFor(1, "id").rounds, scheduleFor(37, "id").rounds);
+});
+
+test("the bank audit reports explicit out-of-scope references before allocating a new session", async () => {
+  assert.deepEqual(auditTaskReferences(defaultTaskContent), []);
+  const published = structuredClone(defaultTaskContent);
+  published.questions.T01.prompts[3] = "请参照以上案例，并根据第1步的内容创造一个新的想法。";
+  published.questions.T06.prompts[4] = "请使用第四步的成果，分析第二步的可行性。";
+  assert.deepEqual(auditTaskReferences(published), [
+    "T01 第 4 步（类比推理）要求引用第 1 步",
+    "T06 第 6 步（反思）要求引用第 4 步"
+  ]);
+  const simulation = fixture(() => assert.fail("No request should reach the model"));
+  await simulation.authenticate();
+  assert.equal((await simulation.call("task-content/publish", { baseVersion: 1, content: published })).status, 201);
+  const blocked = await simulation.call("study", { participantId: "MOCK-REFERENCE", enrollment: 1 });
+  assert.equal(blocked.status, 409);
+  assert.deepEqual(blocked.data.conflicts, auditTaskReferences(published));
+  assert.equal(simulation.storage.prepare("SELECT COUNT(*) AS total FROM study_sessions").get().total, 0);
+});
+
+test("S01 completes No AI and 42 formal trials with one isolated call per A question", async t => {
+  const simulation = fixture(() => Response.json({ choices: [{ message: { content: "模拟模型回复\n此文本不能自动进入后续模型请求。" } }] }));
+  t.mock.method(globalThis, "fetch", simulation.mock);
+  assert.equal((await simulation.call("study", { participantId: "MOCK-S01", enrollment: 1 })).status, 401);
+  await simulation.authenticate();
+  const reviewedCopy = structuredClone(defaultTaskContent);
+  reviewedCopy.stages = ["请根据题目构想场景", "定义设计问题", "构想一个设计方案", "基于案例，补充新的想法",
+    "反思想法可行性", "重构你的想法", "将其他内容合成进想法中"];
+  for (const questions of Object.values(reviewedCopy.questions)) {
+    questions.prompts[3] = "请参照案例，基于你刚刚的想法，创造一个新的想法。";
+    questions.prompts[4] = "请思考你刚刚构思的想法的可行性";
+  }
+  assert.equal((await simulation.call("task-content/publish", { baseVersion: 1, content: reviewedCopy })).status, 201);
+  const { data: session } = await simulation.call("study", { participantId: "MOCK-S01", enrollment: 1 });
+  const root = `study/${session.id}`;
+  assert.equal(session.taskContent.version, 2);
+  assert.deepEqual(session.rounds.slice(1).map(round => [round.mode, round.material, round.sources.join("")]), [
+    ["G", "T5", "AAAHHHA"], ["C", "T3", "HHAHAAA"], ["P", "T2", "HHHAAAA"],
+    ["G", "T6", "HHHAAAH"], ["C", "T1", "AAHAHHH"], ["P", "T4", "AAAHHHH"]
+  ]);
+  assert.equal((await simulation.call("study", { participantId: "OTHER", enrollment: 1 })).status, 409);
+  assert.equal((await simulation.call(`${root}/open`, { position: 1 })).status, 409);
+  let duplicateTested = false;
+  const callsByMode = { C: 0, P: 0, G: 0 };
+  for (let position = 0; position < 49; position++) {
+    const round = session.rounds[Math.floor(position / 7)];
+    const step = position % 7 + 1;
+    const formal = round.number > 0;
+    const open = await simulation.call(`${root}/open`, { position });
+    assert.equal(open.status, 200, JSON.stringify(open.data));
+    let trial = open.data;
+    assert.equal((await simulation.call(`${root}/open`, { position })).data.id, trial.id);
+    const publishedIndex = formal ? [0, 1, 2, 3, 5, 4, 6][step - 1] : step - 1;
+    const publishedSet = reviewedCopy.questions[round.questionSet];
+    assert.equal(trial.task.stageTitle, reviewedCopy.stages[publishedIndex]);
+    assert.equal(trial.task.prompt, publishedSet.prompts[publishedIndex]);
+    assert.equal(trial.task.caseText, step === 4 ? publishedSet.caseText : "");
+    const materialSteps = formal ? allowedSteps[step - 1] : [];
+    assert.deepEqual(trial.materials.map(material => material.step), materialSteps);
+    for (const material of trial.materials) {
+      assert.deepEqual(material, { step: material.step, activity: steps[material.step - 1],
+        fieldName: "最终想法", text: `正式成果 R${round.number}-${material.step}\n原文保留 ` });
+    }
+    const question = `  本轮问题 R${round.number}-${step}\n原文结尾 `;
+    if (formal) {
+      assert.equal(trial.task.name, steps[step - 1]);
+      const locked = await simulation.call(`${root}/question`, { ...identity(trial), question });
+      assert.equal(locked.status, 200);
+      trial = locked.data;
+      assert.equal(trial.question, question);
+      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question })).data.submissionId, trial.submissionId);
+      assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question: "改写故障测试" })).status, 409);
+    }
+    if (trial.source === "A") {
+      const before = simulation.requests.length;
+      assert.equal((await simulation.call(`${root}/ai`, { ...identity(trial), roundId: "another-round" })).status, 409);
+      if (!duplicateTested) {
+        await Promise.all([simulation.call(`${root}/ai`, identity(trial)), simulation.call(`${root}/ai`, identity(trial))]);
+        duplicateTested = true;
+      } else {
+        await simulation.call(`${root}/ai`, identity(trial));
+      }
+      await Promise.all(simulation.jobs);
+      const recovered = await simulation.call(`${root}/ai`, identity(trial));
+      assert.equal(recovered.data.aiStatus, "answered");
+      assert.match(recovered.data.aiReply, /^模拟模型回复/);
+      assert.equal(simulation.requests.length, before + 1);
+      callsByMode[round.mode]++;
+      const actual = simulation.requests.at(-1);
+      assert.deepEqual(actual.messages, [
+        { role: "system", content: originalPrompts[round.mode] },
+        { role: "user", content: makeUserText(trial.task, trial.materials, question) }
+      ]);
+      assert.equal(actual.store, false);
+      assert.doesNotMatch(actual.messages[1].content, /MOCK-S01|模拟模型回复|秘密回顾|未提交草稿/);
+      assert.equal(actual.messages[1].content.includes("<已有设计内容>"), step !== 1);
+      assert.doesNotMatch(actual.messages[1].content.split("<本轮原话>")[0], /本轮问题/);
+      trial = recovered.data;
+      const afterReload = await simulation.call(root);
+      assert.equal(afterReload.data.trials.find(item => item.id === trial.id).aiReply, trial.aiReply);
+    } else {
+      assert.equal((await simulation.call(`${root}/ai`, identity(trial))).status, 409);
+    }
+    const mark = { id: crypto.randomUUID(), type: "bell_pressed", phase: "recall", timestamp: "2026-12-24T11:50:00.000+08:00" };
+    const save = { ...identity(trial), finalIdea: `正式成果 R${round.number}-${step}\n原文保留 `, recall: "秘密回顾",
+      events: [mark, mark] };
+    if (position === 13) {
+      simulation.failNextArchive();
+      assert.equal((await simulation.call(`${root}/save`, save)).status, 503);
+      assert.equal((await simulation.call(`${root}/open`, { position: position + 1 })).status, 409);
+    }
+    const archived = await simulation.call(`${root}/save`, save);
+    assert.equal(archived.status, 200);
+    assert.ok(archived.data.completedAt);
+    assert.equal((await simulation.call(`${root}/save`, save)).data.completedAt, archived.data.completedAt);
+    if (formal) {
+      assert.equal((await simulation.call(`${root}/save`, { ...save, submissionId: "different" })).status, 409);
+    }
+  }
+  const final = (await simulation.call(root)).data;
+  assert.equal(final.completed, 49);
+  assert.equal(final.events.length, 49);
+  assert.equal(simulation.requests.length, 21);
+  assert.deepEqual(callsByMode, { C: 7, P: 7, G: 7 });
+  assert.equal((await simulation.call(`${root}/open`, { position: 49 })).status, 400);
+  console.log("S01：49 项归档；No AI 0 次；C/P/G 各 7 次，模型合计 21 次；重复打标只存一笔。");
+});
+
+test("AI failures retain the locked submission and do not retry or fall back to H", async t => {
+  const simulation = fixture(() => Response.json({ error: "simulated" }, { status: 502 }));
+  t.mock.method(globalThis, "fetch", simulation.mock);
+  await simulation.authenticate();
+  const session = (await simulation.call("study", { participantId: "MOCK-FAIL", enrollment: 1 })).data;
+  const root = `study/${session.id}`;
+  for (let position = 0; position < 7; position++) {
+    const trial = (await simulation.call(`${root}/open`, { position })).data;
+    await simulation.call(`${root}/save`, { ...identity(trial), recall: "", events: [] });
+  }
+  const current = (await simulation.call(`${root}/open`, { position: 7 })).data;
+  const locked = (await simulation.call(`${root}/question`, { ...identity(current), question: "  保留原始问题  " })).data;
+  await simulation.call(`${root}/ai`, identity(locked));
+  await Promise.all(simulation.jobs);
+  const recovery = (await simulation.call(`${root}/ai`, identity(locked))).data;
+  assert.equal(recovery.aiStatus, "failed");
+  assert.equal(recovery.source, "A");
+  assert.equal(recovery.question, "  保留原始问题  ");
+  assert.equal(simulation.requests.length, 1);
+  assert.equal((await simulation.call(`${root}/open`, { position: 8 })).status, 409);
+
+  simulation.storage.prepare("UPDATE study_trials SET ai_status = 'running', ai_started = ? WHERE id = ?")
+    .run(Date.now() - 91000, locked.id);
+  const timedOut = await simulation.call(`${root}/status`, identity(locked));
+  assert.equal(timedOut.data.aiStatus, "failed");
+  assert.match(timedOut.data.aiError, /请求中断/);
+  assert.equal(simulation.requests.length, 1);
+});
+
+
+test("a missing or oversized prior final idea pauses the experiment before the next trial opens", async () => {
+  const simulation = fixture(() => assert.fail("No request should reach the model"));
+  await simulation.authenticate();
+  const session = (await simulation.call("study", { participantId: "MOCK-MATERIAL", enrollment: 2 })).data;
+  const root = `study/${session.id}`;
+  for (let position = 0; position < 7; position++) {
+    const trial = (await simulation.call(`${root}/open`, { position })).data;
+    assert.equal((await simulation.call(`${root}/save`, { ...identity(trial), recall: "", events: [] })).status, 200);
+  }
+  const trial = (await simulation.call(`${root}/open`, { position: 7 })).data;
+  assert.equal(trial.source, "A");
+  const update = simulation.storage.prepare("UPDATE study_trials SET final_idea = ?, completed_at = ? WHERE id = ?");
+  update.run(null, "test-fixture", trial.id);
+  const missing = await simulation.call(`${root}/open`, { position: 8 });
+  assert.equal(missing.status, 409);
+  assert.match(missing.data.error, /无法读取本轮第 1 步/);
+  update.run("原".repeat(12000), "test-fixture", trial.id);
+  const oversized = await simulation.call(`${root}/open`, { position: 8 });
+  assert.equal(oversized.status, 409);
+  assert.match(oversized.data.error, /超过输入上限/);
+  const paused = (await simulation.call(root)).data;
+  assert.equal(paused.trials.length, 8);
+});

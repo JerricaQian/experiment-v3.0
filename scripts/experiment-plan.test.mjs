@@ -10,35 +10,6 @@ const evaluate = expression => JSON.parse(runInNewContext([
   `JSON.stringify(${expression})`
 ].join("\n")));
 
-test("each participant gets seven distinct rounds and a complementary H/A pair for every AI mode and activity", () => {
-  const plans = evaluate('Array.from({ length: 100 }, (_, n) => createExperimentPlan(String(n + 1)))');
-  const firstPlan = evaluate('createExperimentPlan("1")');
-  assert.deepEqual(plans[0], firstPlan);
-  assert.ok(new Set(plans.map(plan => plan.map(round => round.mode).join(","))).size > 1);
-  assert.ok(new Set(plans.map(plan => plan[1].sources.join(""))).size > 1);
-
-  for (const plan of plans) {
-    assert.equal(plan.length, 7);
-    assert.deepEqual(plan[0].sources, Array(7).fill("H"));
-    assert.equal(plan[0].mode, "no-ai");
-    assert.equal(new Set(plan.map(round => round.questionSet.id)).size, 7);
-    assert.equal(plan[0].questionSet.id, "T01");
-    const bindings = { C: ["T02", "T03"], P: ["T04", "T05"], G: ["T06", "T07"] };
-    for (const [mode, sets] of Object.entries(bindings)) {
-      const rounds = plan.filter(round => round.mode === mode);
-      assert.deepEqual(rounds.map(round => round.modeRound), [1, 2]);
-      assert.deepEqual(rounds.map(round => round.questionSet.id).sort(), sets);
-      const [first, second] = rounds.map(round => round.sources);
-      assert.equal(first.length, 7);
-      assert.equal(second.length, 7);
-      assert.ok([3, 4].includes(first.filter(source => source === "A").length));
-      for (let stage = 0; stage < 7; stage++) {
-        assert.deepEqual([first[stage], second[stage]].sort(), ["A", "H"]);
-      }
-    }
-  }
-});
-
 test("the T01–T09 question bank preserves the stage names and inline analogy cases", () => {
   const sets = evaluate('questionSets.map(set => stages.map((_, index) => questionAt(set, index, defaultContent)))');
   assert.deepEqual(evaluate('reserveQuestionSets.map(set => set.id)'), ["T08", "T09"]);

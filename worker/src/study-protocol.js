@@ -1,0 +1,317 @@
+import schedule from "../../study-schedule.json" with { type: "json" };
+
+export const steps = ["情境构建", "问题定义", "概念生成", "类比推理", "突变", "反思", "合成"];
+export const allowedSteps = [[], [1], [1, 2], [2, 3], [2, 3, 4], [2, 3, 5], [1, 2, 3, 4, 5, 6]];
+const promptOrder = [0, 1, 2, 3, 5, 4, 6];
+const themes = ["运动健身", "旅行探险", "睡眠与休息", "日常饮食与营养管理", "日常通勤", "语言学习"];
+const fieldName = "最终想法";
+const maxInputLength = 12000;
+
+export function scheduleFor(enrollment, sessionId) {
+  const scheduleId = `S${String((enrollment - 1) % 36 + 1).padStart(2, "0")}`;
+  const rounds = schedule[scheduleId].map((cell, index) => {
+    const [mode, material, sources] = cell.split(" ");
+    return { id: `${sessionId}:${index + 1}`, number: index + 1, mode, material,
+      questionSet: `T0${material.slice(1)}`, sources: [...sources] };
+  });
+  rounds.unshift({ id: `${sessionId}:0`, number: 0, mode: "no-ai", material: "T01",
+    questionSet: "T01", sources: Array(7).fill("independent") });
+  return { scheduleId, cycle: Math.floor((enrollment - 1) / 36) + 1, rounds };
+}
+
+function stepTask(round, step, content) {
+  const set = content.questions[round.questionSet];
+  const index = round.number === 0 ? step - 1 : promptOrder[step - 1];
+  return { name: round.number === 0 ? content.stages[index] : steps[step - 1], stageTitle: content.stages[index], prompt: set.prompts[index],
+    caseText: index === 3 ? set.caseText : "", theme: round.number === 0 ? "" : themes[Number(round.material.slice(1)) - 1] };
+}
+
+function outsideReferences(prompt, step) {
+  const allowed = new Set([step, ...allowedSteps[step - 1]]);
+  const ordinal = "一二三四五六七";
+  const matches = [...prompt.matchAll(/(?:根据|参照|结合|沿用|使用|参考|回看|引用)[^。？！；\n]{0,16}?第\s*([1-7一二三四五六七])\s*(?:步|项|阶段)/g)];
+  return [...new Set(matches.map(([, value]) => Number(value) || ordinal.indexOf(value) + 1).filter(value => !allowed.has(value)))];
+}
+
+export function auditTaskReferences(content) {
+  const conflicts = [];
+  for (let material = 1; material <= 6; material++) {
+    const questionSet = `T0${material}`;
+    for (let step = 1; step <= 7; step++) {
+      const task = stepTask({ number: 1, material: `T${material}`, questionSet }, step, content);
+      const extra = outsideReferences(task.prompt, step);
+      if (extra.length) conflicts.push(`${questionSet} 第 ${step} 步（${task.name}）要求引用第 ${extra.join("、")} 步`);
+    }
+  }
+  return conflicts;
+}
+
+export function makeUserText(task, materials, question) {
+  const originalTask = [task.theme, task.prompt, task.caseText].filter(Boolean).join("\n\n");
+  const blocks = [`<设计任务>\n${originalTask}\n</设计任务>`];
+  if (materials.length) {
+    const prior = materials.map(item => `第 ${item.step} 步 ${item.activity}\n${item.fieldName}：${item.text}`).join("\n\n");
+    blocks.push(`<已有设计内容>\n${prior}\n</已有设计内容>`);
+  }
+  blocks.push(`<本轮原话>\n${question}\n</本轮原话>`);
+  return blocks.join("\n");
+}
+
+export function studySchema(db) {
+  return [
+    db.prepare(`CREATE TABLE IF NOT EXISTS study_sessions (
+      id TEXT PRIMARY KEY, participant TEXT NOT NULL, enrollment INTEGER NOT NULL UNIQUE,
+      plan TEXT NOT NULL, copy TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL,
+      no_ai_attempt INTEGER NOT NULL DEFAULT 0
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS study_trials (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES study_sessions(id), position INTEGER NOT NULL,
+      attempt INTEGER NOT NULL DEFAULT 0, round_id TEXT NOT NULL, step INTEGER NOT NULL, source TEXT NOT NULL,
+      task TEXT NOT NULL, materials TEXT NOT NULL, submission_id TEXT, question TEXT,
+      ai_status TEXT NOT NULL DEFAULT 'unused', ai_started INTEGER, ai_reply TEXT, ai_error TEXT,
+      ai_at TEXT, final_idea TEXT, recall TEXT, completed_at TEXT, UNIQUE (session_id, position, attempt)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS study_events (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES study_sessions(id),
+      trial_id TEXT NOT NULL REFERENCES study_trials(id), data TEXT NOT NULL
+    )`)
+  ];
+}
+
+const nowText = () => new Date().toISOString();
+const publicTrial = row => ({
+  id: row.id, position: row.position, attempt: row.attempt, roundId: row.round_id, step: row.step, source: row.source,
+  task: JSON.parse(row.task), materials: JSON.parse(row.materials), submissionId: row.submission_id,
+  question: row.question, aiStatus: row.ai_status, aiReply: row.ai_reply, aiError: row.ai_error, aiAt: row.ai_at,
+  finalIdea: row.final_idea, recall: row.recall, completedAt: row.completed_at
+});
+
+async function sessionView(db, session) {
+  const { results: trials } = await db.prepare("SELECT * FROM study_trials WHERE session_id = ? ORDER BY position, attempt")
+    .bind(session.id).all();
+  const { results: events } = await db.prepare("SELECT trial_id, data FROM study_events WHERE session_id = ? ORDER BY rowid")
+    .bind(session.id).all();
+  const active = trials.filter(row => row.position >= 7 || row.attempt === session.no_ai_attempt);
+  return {
+    id: session.id, participantId: session.participant, enrollment: session.enrollment,
+    ...JSON.parse(session.plan), model: session.model, taskContent: JSON.parse(session.copy),
+    noAiAttempt: session.no_ai_attempt, completed: active.filter(row => row.completed_at).length,
+    trials: trials.map(publicTrial), events: events.map(row => ({ ...JSON.parse(row.data), trialId: row.trial_id }))
+  };
+}
+
+async function nextPosition(db, session) {
+  const { count } = await db.prepare(`SELECT COUNT(*) AS count FROM study_trials
+    WHERE session_id = ? AND completed_at IS NOT NULL AND (position >= 7 OR attempt = ?)`)
+    .bind(session.id, session.no_ai_attempt).first();
+  return count;
+}
+
+async function openTrial(db, session, position) {
+  const roundNumber = Math.floor(position / 7);
+  const step = position % 7 + 1;
+  const plan = JSON.parse(session.plan);
+  const round = plan.rounds[roundNumber];
+  const attempt = roundNumber === 0 ? session.no_ai_attempt : 0;
+  const taskContent = JSON.parse(session.copy).content;
+  const selectedRound = attempt ? { ...round, questionSet: `T0${7 + attempt}` } : round;
+  const task = stepTask(selectedRound, step, taskContent);
+  const materials = [];
+  if (roundNumber) {
+    const { results } = await db.prepare(`SELECT step, final_idea FROM study_trials
+      WHERE session_id = ? AND round_id = ? AND completed_at IS NOT NULL ORDER BY step`)
+      .bind(session.id, round.id).all();
+    const prior = new Map(results.map(row => [row.step, row.final_idea]));
+    for (const needed of allowedSteps[step - 1]) {
+      const original = prior.get(needed);
+      if (typeof original !== "string" || !original.trim()) {
+        return { error: `无法读取本轮第 ${needed} 步已确认的成果。实验暂停，请主试核对。` };
+      }
+      materials.push({ step: needed, activity: steps[needed - 1], fieldName, text: original });
+    }
+    if (makeUserText(task, materials, "").length >= maxInputLength) {
+      return { error: "本步原始题面与指定成果超过输入上限。实验暂停，请主试核对。" };
+    }
+  }
+  await db.prepare(`INSERT OR IGNORE INTO study_trials (id, session_id, position, attempt, round_id, step, source, task, materials)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID(), session.id, position, attempt, round.id, step, round.sources[step - 1],
+      JSON.stringify(task), JSON.stringify(materials)).run();
+  const row = await db.prepare("SELECT * FROM study_trials WHERE session_id = ? AND position = ? AND attempt = ?")
+    .bind(session.id, position, attempt).first();
+  return { row };
+}
+
+async function updateAi(db, row, status, answer, error) {
+  await db.prepare(`UPDATE study_trials SET ai_status = ?, ai_reply = ?, ai_error = ?, ai_at = ?
+    WHERE id = ? AND session_id = ? AND round_id = ? AND step = ? AND submission_id = ? AND ai_status = 'running'`)
+    .bind(status, answer, error, nowText(), row.id, row.session_id, row.round_id, row.step, row.submission_id).run();
+}
+
+async function runModel(env, session, trial, round, protocol) {
+  try {
+    const body = {
+      model: session.model, store: false,
+      max_completion_tokens: session.model === protocol.defaultModel ? 2048 : 450,
+      ...(session.model === protocol.defaultModel ? { reasoning_effort: "low" } : {}),
+      messages: [
+        { role: "system", content: protocol.prompts[round.mode].role },
+        { role: "user", content: makeUserText(JSON.parse(trial.task), JSON.parse(trial.materials), trial.question) }
+      ]
+    };
+    const result = await fetch(protocol.modelUrl, {
+      method: "POST", signal: AbortSignal.timeout(45000),
+      headers: { Authorization: `Bearer ${env.OPENAI_API_KEY.trim()}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!result.ok) throw new Error(`AI 请求失败（HTTP ${result.status}）。`);
+    const modelReply = (await result.json())?.choices?.[0]?.message?.content;
+    if (typeof modelReply !== "string" || !modelReply.trim()) throw new Error("AI 没有返回有效文字。");
+    await updateAi(env.PROMPTS_DB, trial, "answered", modelReply, null);
+  } catch (error) {
+    const message = error.name === "TimeoutError" ? "AI 请求超时。" :
+      (/^AI /.test(error.message) ? error.message : "AI 请求或保存失败。");
+    await updateAi(env.PROMPTS_DB, trial, "failed", null, `${message} 问题和分工已保留，请主试处理。`);
+  }
+}
+
+function textWithin(value, limit) {
+  return typeof value === "string" && value.length <= limit;
+}
+
+export async function studyRoute(request, env, ctx, protocol) {
+  const path = new URL(request.url).pathname;
+  const match = /^\/api\/study(?:\/([0-9a-f-]{36})(?:\/(open|question|ai|status|save|log|reserve))?)?$/.exec(path);
+  const reply = protocol.reply;
+  const db = env.PROMPTS_DB;
+  if (!match) return reply({ error: "无效的实验地址。" }, 404);
+  const [, id, action] = match;
+  const body = request.method === "POST" ? await request.json().catch(() => null) : null;
+
+  if (!id) {
+    if (request.method !== "POST") return reply({ error: "无效的实验请求。" }, 405);
+    const participant = typeof body?.participantId === "string" ? body.participantId.trim() : "";
+    const enrollment = body?.enrollment;
+    if (!participant || participant.length > 24 || !Number.isSafeInteger(enrollment) || enrollment < 1) {
+      return reply({ error: "请填写实验编号与正整数入组序号。" }, 400);
+    }
+    const existing = await db.prepare("SELECT * FROM study_sessions WHERE enrollment = ?").bind(enrollment).first();
+    if (existing) {
+      if (existing.participant !== participant) return reply({ error: "该入组序号已绑定其他实验编号，请主试核对。" }, 409);
+      return reply(await sessionView(db, existing));
+    }
+    const sessionId = crypto.randomUUID();
+    const copy = await protocol.latestContent();
+    const conflicts = auditTaskReferences(copy.content);
+    if (conflicts.length) return reply({ error: `已发布题面的引用需由主试确认：${conflicts.join("；")}。`, conflicts }, 409);
+    await db.prepare(`INSERT OR IGNORE INTO study_sessions (id, participant, enrollment, plan, copy, model, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(sessionId, participant, enrollment, JSON.stringify(scheduleFor(enrollment, sessionId)),
+        JSON.stringify(copy), env.OPENAI_MODEL?.trim() || protocol.defaultModel, nowText()).run();
+    const session = await db.prepare("SELECT * FROM study_sessions WHERE enrollment = ?").bind(enrollment).first();
+    if (session.participant !== participant) return reply({ error: "该入组序号已绑定其他实验编号，请主试核对。" }, 409);
+    return reply(await sessionView(db, session));
+  }
+
+  const session = await db.prepare("SELECT * FROM study_sessions WHERE id = ?").bind(id).first();
+  if (!session) return reply({ error: "找不到此场次。" }, 404);
+  if (!action && request.method === "GET") return reply(await sessionView(db, session));
+  if (request.method !== "POST" || !body) return reply({ error: "无效的实验请求。" }, 400);
+
+  if (action === "reserve") {
+    const updated = await db.prepare(`UPDATE study_sessions SET no_ai_attempt = no_ai_attempt + 1
+      WHERE id = ? AND no_ai_attempt = ? AND no_ai_attempt < 2
+      AND NOT EXISTS (SELECT 1 FROM study_trials WHERE session_id = ? AND position >= 7)
+      RETURNING *`).bind(id, body.attempt, id).first();
+    return updated ? reply(await sessionView(db, updated)) : reply({ error: "当前场次不能换题重做，请主试核对。" }, 409);
+  }
+
+  const { position, trialId, submissionId, roundId, step } = body;
+  if (!Number.isInteger(position) || position < 0 || position >= 49) return reply({ error: "无效的任务位置。" }, 400);
+  if (action === "open") {
+    if (position !== await nextPosition(db, session)) return reply({ error: "上一任务尚未归档，请重新载入场次。" }, 409);
+    const opened = await openTrial(db, session, position);
+    return opened.error ? reply({ error: opened.error }, 409) : reply(publicTrial(opened.row));
+  }
+
+  const getTrial = () => db.prepare("SELECT * FROM study_trials WHERE id = ? AND session_id = ? AND position = ? AND round_id = ? AND step = ?")
+    .bind(trialId ?? "", id, position, roundId ?? "", step ?? 0).first();
+  const trial = await getTrial();
+  if (!trial) return reply({ error: "场次、轮次或试次不匹配，请重新载入。" }, 409);
+  if (action === "log" || action === "save") {
+    const events = body.events;
+    if (!Array.isArray(events) || events.length > 1500 || events.some(event =>
+      !/^[a-f\d-]{36}$/.test(event?.id ?? "") || !textWithin(event.type, 70) ||
+      !textWithin(event.phase, 70) || !textWithin(event.timestamp, 45))) {
+      return reply({ error: "时间标记无法保存，请主试核对。" }, 400);
+    }
+    const eventsToSave = events.map(({ id: eventId, type, phase, timestamp }) => ({
+      id: eventId, type, phase, timestamp
+    }));
+    const saveMarkers = db.prepare(`INSERT OR IGNORE INTO study_events (id, session_id, trial_id, data)
+      SELECT json_extract(value, '$.id'), ?, ?, value FROM json_each(?)`)
+      .bind(id, trial.id, JSON.stringify(eventsToSave));
+    if (action === "log") {
+      if (events.length) await saveMarkers.run();
+      return reply({ saved: true });
+    }
+    if (trial.source !== "independent" && (!submissionId || submissionId !== trial.submission_id)) {
+      return reply({ error: "归档请求与本题锁定的问题不匹配。" }, 409);
+    }
+    if (trial.completed_at) return reply(publicTrial(trial));
+    if (position !== await nextPosition(db, session) ||
+        (position < 7 && trial.attempt !== session.no_ai_attempt)) return reply({ error: "当前任务已变更，请重新载入。" }, 409);
+    if (!textWithin(body.recall, 12000) || (trial.source !== "independent" &&
+        (!trial.question || !textWithin(body.finalIdea, maxInputLength) || !body.finalIdea.trim())) ||
+        (trial.source === "A" && trial.ai_status !== "answered")) {
+      return reply({ error: "题目、AI 回答或最终想法尚未确认，当前任务不能归档。" }, 409);
+    }
+    const finish = db.prepare(`UPDATE study_trials SET final_idea = ?, recall = ?, completed_at = ?
+      WHERE id = ? AND session_id = ? AND completed_at IS NULL`)
+      .bind(trial.source === "independent" ? null : body.finalIdea, body.recall, nowText(), trial.id, id);
+    await db.batch([saveMarkers, finish]);
+    return reply(publicTrial(await getTrial()));
+  }
+
+  if (action === "question") {
+    if (trial.source === "independent" || !textWithin(body.question, maxInputLength) || !body.question.trim()) {
+      return reply({ error: "请输入本题需要回答的一个问题。" }, 400);
+    }
+    if (trial.question !== null) return trial.question === body.question
+      ? reply(publicTrial(trial)) : reply({ error: "本题问题已锁定，请重新载入。" }, 409);
+    if (position !== await nextPosition(db, session)) return reply({ error: "当前任务已变更，请重新载入。" }, 409);
+    if (makeUserText(JSON.parse(trial.task), JSON.parse(trial.materials), body.question).length > maxInputLength) {
+      return reply({ error: "问题及指定材料超出输入上限。实验暂停，请主试核对。" }, 409);
+    }
+    await db.prepare("UPDATE study_trials SET question = ?, submission_id = ? WHERE id = ? AND question IS NULL")
+      .bind(body.question, crypto.randomUUID(), trial.id).run();
+    const locked = await getTrial();
+    return locked.question === body.question ? reply(publicTrial(locked)) : reply({ error: "本题问题已由另一个页面锁定。" }, 409);
+  }
+
+  if (trial.source !== "A" || !trial.question || !submissionId || submissionId !== trial.submission_id) {
+    return reply({ error: "AI 仅可处理本题已锁定的问题。" }, 409);
+  }
+  if (trial.ai_status === "running" && Date.now() - trial.ai_started > 90000) {
+    await updateAi(db, trial, "failed", null, "AI 请求中断。问题和分工已保留，请主试处理。");
+    return reply(publicTrial(await getTrial()));
+  }
+  if (action === "status" || trial.ai_status !== "unused") return reply(publicTrial(trial));
+  if (action !== "ai") return reply({ error: "无效的实验操作。" }, 404);
+  const claimed = await db.prepare(`UPDATE study_trials SET ai_status = 'running', ai_started = ?
+    WHERE id = ? AND submission_id = ? AND ai_status = 'unused' RETURNING *`)
+    .bind(Date.now(), trial.id, submissionId).first();
+  if (!claimed) return reply(publicTrial(await getTrial()));
+  if (!env.OPENAI_API_KEY?.trim()) {
+    await updateAi(db, claimed, "failed", null, "AI 服务尚未配置，问题和分工已保留，请主试处理。");
+    return reply(publicTrial(await getTrial()));
+  }
+  const round = JSON.parse(session.plan).rounds[Math.floor(position / 7)];
+  const work = runModel(env, session, claimed, round, protocol);
+  if (ctx?.waitUntil) {
+    ctx.waitUntil(work);
+    return reply(publicTrial(claimed), 202);
+  }
+  await work;
+  return reply(publicTrial(await getTrial()));
+}

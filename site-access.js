@@ -21,6 +21,7 @@ function unlockSite() {
   document.body.classList.remove("site-locked");
   siteAccessStatus.textContent = "";
   document.querySelector("#participantId").focus();
+  document.dispatchEvent(new Event("fieldwork:unlocked"));
 }
 
 async function requestExperimentApi(path, options = {}) {

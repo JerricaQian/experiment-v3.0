@@ -11,15 +11,15 @@ const phaseAnchors = {
 };
 
 function emptySession() {
-  return { participantId: "", promptSession: null, rounds: [], roundIndex: 0, stageIndex: 0,
-    phase: "resting", nextReserve: 0, timerId: null, anchors: [], hasUnexportedRecords: false };
+  return { participantId: "", study: null, busy: false, rounds: [], roundIndex: 0, stageIndex: 0,
+    phase: "resting", timerId: null, anchors: [], hasUnexportedRecords: false };
 }
 
 let state = emptySession();
 const $ = selector => document.querySelector(selector);
 const els = {
   intro: $("#introSection"), workspace: $("#workspace"), form: $("#participantForm"),
-  participant: $("#participantId"), participantError: $("#participantError"), headerParticipant: $("#headerParticipant"),
+  participant: $("#participantId"), enrollment: $("#enrollmentNumber"), studyStatus: $("#studyStatus"), participantError: $("#participantError"), headerParticipant: $("#headerParticipant"),
   start: $("#startExperimentButton"), promptSettings: $("#promptSettingsButton"), taskContentButton: $("#taskContentButton"), condition: $("#conditionLabel"),
   workspaceTitle: $("#workspaceTitle"), taskPrompt: $("#taskPrompt"),
   promptBox: $("#promptBox"), taskCase: $("#taskCase"), roundIntro: $("#roundIntro"),
@@ -34,6 +34,7 @@ const els = {
   taskPanel: $("#taskPanel"), taskContent: $("#taskContent"), taskStimulus: $("#taskStimulus"),
   fullscreen: $("#fullscreenButton"), exit: $("#exitButton"), completion: $("#completion"), aiCard: $("#aiCard"),
   aiAnswer: $("#aiAnswer"), aiInstruction: $("#aiInstruction"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
+  materials: $("#studyMaterials"), materialList: $("#studyMaterialList"), aiMaterialSlot: $("#aiMaterialSlot"),
   helpDialog: $("#helpDialog"), exitDialog: $("#exitDialog"), restScreen: $("#restScreen")
 };
 
@@ -51,8 +52,8 @@ function createAttempt(round, questionSet) {
 function currentRound() { return state.rounds[state.roundIndex]; }
 function currentAttempt() { return currentRound().attempts.at(-1); }
 function currentTrial() { return currentAttempt().trials[state.stageIndex]; }
-function currentText() { return state.promptSession.taskContent.content; }
-function currentQuestion() { return questionAt(currentAttempt().questionSet, state.stageIndex, currentText()); }
+function currentText() { return state.study.taskContent.content; }
+function currentQuestion() { return currentTrial().record.task; }
 function modeLabel(mode) { return modes.find(item => item.id === mode).label; }
 function currentPath() {
   const pages = trialPath(currentRound().mode, currentTrial().source);
@@ -83,10 +84,10 @@ function toast(message) {
 function logAnchor(type) {
   if (state.anchors.length) state.hasUnexportedRecords = true;
   state.anchors.push({
-    roundIndex: state.roundIndex, attemptIndex: currentRound().attempts.length - 1,
-    stageIndex: state.stageIndex, type, phase: state.phase, timestamp: beijingTimestamp()
+    id: crypto.randomUUID(), trialId: currentTrial().record.id, type, phase: state.phase, timestamp: beijingTimestamp()
   });
   $("#headerExport").disabled = false;
+  rememberStudy();
 }
 
 function escapeHtml(value) {
@@ -100,29 +101,30 @@ function renderSteps() {
     const completed = rounds.reduce((sum, round) => sum + round.attempts.at(-1).trials.filter(trial => trial.finished).length, 0);
     return { ...mode, rounds, completed };
   });
-  const stageNames = currentText().stages;
+  const stageNames = currentRound().number ? formalStepNames : currentText().stages;
   const headers = stages.map((stage, index) => {
     const name = stageNames[index];
     const shortName = name === stage.name ? stage.shortName : Array.from(name).slice(0, 2).join("");
     return `<th scope="col"><span class="stage-full">${escapeHtml(name)}</span><span class="stage-short" aria-hidden="true">${escapeHtml(shortName)}</span></th>`;
   }).join("");
   const groups = progress.map(({ id, label, taskCount, rounds, completed }) => {
-    const rows = rounds.map(({ index, attempts }, rowIndex) => {
+    const rows = rounds.map(({ index, number, attempts }, rowIndex) => {
       const active = index === state.roundIndex;
       const heading = rowIndex === 0
         ? `<th scope="rowgroup" rowspan="${rounds.length}" class="plan-mode"><span>${label}</span><span>${completed} / ${taskCount}</span></th>`
         : "";
       const cells = attempts.at(-1).trials.map((trial, stageIndex) => {
         const current = active && stageIndex === state.stageIndex;
-        const source = id === "no-ai" ? "solo" : trial.source.toLowerCase();
-        const sourceLabel = { solo: "独立思考", h: "H 本人回答", a: "A AI 回答" }[source];
-        const labelText = escapeHtml(`${stageNames[stageIndex]}，${sourceLabel}，${trial.finished ? "已完成" : current ? "当前任务" : "待进行"}`);
+        const source = number && trial.record?.submissionId ? trial.source.toLowerCase() : "solo";
+        const sourceLabel = number ? { solo: "分工待揭晓", h: "H 本人回答", a: "A AI 回答" }[source] : "独立思考";
+        const name = number ? formalStepNames[stageIndex] : currentText().stages[stageIndex];
+        const labelText = escapeHtml(`${name}，${sourceLabel}，${trial.finished ? "已完成" : current ? "当前任务" : "待进行"}`);
         const letter = source === "solo" ? "·" : trial.source;
         return `<td${current ? ' aria-current="step"' : ""} aria-label="${labelText}" title="${labelText}">
           <span class="plan-pill source-${source}${current ? " is-current" : ""}${trial.finished ? " is-done" : ""}" aria-hidden="true">${letter}${trial.finished ? "<small>✓</small>" : ""}</span>
         </td>`;
       }).join("");
-      return `<tr class="${active ? "active-round" : ""}">${heading}<th scope="row">第 ${index + 1} 轮</th>${cells}</tr>`;
+      return `<tr class="${active ? "active-round" : ""}">${heading}<th scope="row">${number ? `第 ${number} 轮` : "独立阶段"}</th>${cells}</tr>`;
     }).join("");
     return `<tbody>${rows}</tbody>`;
   }).join("");
@@ -149,6 +151,7 @@ function startTimer() {
   state.timerId = window.setInterval(() => {
     trial.seconds--;
     renderTimer();
+    rememberStudy();
     if (trial.seconds === 0) {
       stopTimer();
       logAnchor("time_up");
@@ -159,16 +162,31 @@ function startTimer() {
 function updateTaskActions() {
   const trial = currentTrial();
   const aiPage = state.phase === "ai-response";
-  els.previous.disabled = state.phase === currentPath()[0] || trial.pending || trial.finished;
-  els.next.disabled = trial.pending || (aiPage && !trial.aiReply);
-  els.refreshMode.disabled = trial.pending || state.nextReserve >= reserveQuestionSets.length || trial.finished;
+  els.previous.disabled = state.busy || state.phase === currentPath()[0] || trial.pending || trial.finished;
+  els.next.disabled = state.busy || trial.pending || (aiPage && !trial.aiReply);
+  els.bell.disabled = state.busy;
+  const independent = currentRound().number === 0;
+  els.refreshMode.classList.toggle("is-hidden", !independent);
+  els.refreshMode.disabled = state.busy || state.study.noAiAttempt >= reserveQuestionSets.length || trial.finished;
   const answered = Boolean(trial.aiReply);
-  els.sendAi.disabled = trial.pending || answered;
-  els.sendAi.classList.toggle("is-hidden", answered);
+  const failed = trial.record.aiStatus === "failed";
+  els.sendAi.disabled = trial.pending || answered || failed;
+  els.sendAi.classList.toggle("is-hidden", answered || failed);
   els.aiInstruction.classList.toggle("is-hidden", !answered);
   const copy = currentText().instructions;
-  els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.aiError ? copy.retryAi : copy.sendAi;
+  els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? "查询 AI 请求状态" : copy.sendAi;
   els.aiFootnote.textContent = trial.aiError;
+}
+
+function renderMaterials(trial, visible, aiPage) {
+  els.materials.classList.toggle("is-hidden", !visible || !trial.record.materials.length);
+  const container = aiPage ? els.aiMaterialSlot : els.oralRecall.parentElement;
+  if (els.materials.parentElement !== container) container.append(els.materials);
+  els.materialList.replaceChildren(...trial.record.materials.map(item => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = `第 ${item.step} 步 ${item.activity}\n${item.fieldName}：${item.text}`;
+    return paragraph;
+  }));
 }
 
 function renderTask() {
@@ -185,11 +203,11 @@ function renderTask() {
   const modeHint = round.mode === "no-ai" ? "" : copy[`mode${round.mode}`];
   const introPage = phase === "mode-intro" || phase === "cpg-intro";
   const label = phase === "cpg-intro" ? "CPG" : modeLabel(round.mode);
-  const modeTask = (round.modeRound - 1) * stages.length + state.stageIndex + 1;
-  const total = modes.find(mode => mode.id === round.mode).taskCount;
   els.workspaceTitle.textContent = label;
-  els.condition.textContent = `第 ${state.roundIndex + 1} / ${state.rounds.length} 轮 · 本模式第 ${modeTask} / ${total} 项`;
-  els.stageTitle.textContent = question.name;
+  els.condition.textContent = round.number
+    ? `${state.study.scheduleId} · 第 ${round.number} / 6 轮 · 题号 ${(round.number - 1) * 7 + state.stageIndex + 1}`
+    : "独立阶段 · No AI";
+  els.stageTitle.textContent = question.stageTitle;
   els.taskPrompt.textContent = question.prompt;
   els.taskCase.textContent = question.caseText;
   els.taskCase.classList.toggle("is-hidden", !question.caseText);
@@ -214,13 +232,14 @@ function renderTask() {
   els.initialField.classList.toggle("is-hidden", !initialPage);
   els.humanThinking.classList.toggle("is-hidden", phase !== "human-thinking");
   els.finalField.classList.toggle("is-hidden", !finalPage);
-  els.initialInput.disabled = !initialPage || Boolean(trial.aiReply);
+  els.initialInput.disabled = !initialPage || Boolean(trial.record.submissionId);
   els.initialInput.value = trial.initial;
   els.finalIdea.disabled = !finalPage || trial.finished;
   els.finalIdea.value = trial.finalIdea;
   els.taskReview.disabled = !recallPage || trial.finished;
   els.taskReview.value = trial.recall;
   els.initialThought.textContent = trial.initial;
+  renderMaterials(trial, initialPage || phase === "human-thinking" || aiPage || finalPage, aiPage);
   els.aiAnswer.textContent = aiPage ? trial.aiReply : "";
   els.taskStimulus.scrollTop = 0;
   els.aiCard.scrollTop = 0;
@@ -229,36 +248,69 @@ function renderTask() {
   updateTaskActions();
 }
 
-function enterPhase(phase, anchor = phaseAnchors[phase]) {
-  stopTimer();
-  state.phase = phase;
-  logAnchor(anchor);
-  if (isTimedPhase(phase)) {
-    const trial = currentTrial();
-    if (!trial.thinkingStarted) {
-      trial.thinkingStarted = true;
-      logAnchor("thinking_started");
-    }
-    startTimer();
-    els.toast.classList.remove("show");
-  }
-  renderTask();
+function focusTask(phase) {
   const inputByPhase = { initial: els.initialInput, "ai-response": els.sendAi, "final-idea": els.finalIdea, recall: els.taskReview };
   const control = inputByPhase[phase];
   (control && !control.disabled ? control : els.next).focus({ preventScroll: true });
 }
 
-function advanceTask() {
+function showPhase(phase) {
+  if (isTimedPhase(phase)) startTimer();
+  renderTask();
+  focusTask(phase);
+  rememberStudy();
+}
+
+function enterPhase(phase, anchor = phaseAnchors[phase]) {
+  stopTimer();
+  state.phase = phase;
+  logAnchor(anchor);
+  if (isTimedPhase(phase) && !currentTrial().thinkingStarted) {
+    currentTrial().thinkingStarted = true;
+    logAnchor("thinking_started");
+  }
+  if (isTimedPhase(phase)) els.toast.classList.remove("show");
+  showPhase(phase);
+}
+
+function studyError(message) {
+  els.studyStatus.textContent = message;
+  els.studyStatus.classList.toggle("is-hidden", !message);
+}
+
+async function runStudyAction(operation) {
+  if (state.busy) return;
+  const session = state;
+  state.busy = true;
+  studyError("");
+  stopTimer();
+  updateTaskActions();
+  try {
+    await operation();
+  } catch (error) {
+    if (state === session) {
+      studyError(`${error.message} 当前任务已保留，请主试处理或重试保存。`);
+      rememberStudy();
+    }
+  } finally {
+    if (state === session) {
+      state.busy = false;
+      updateTaskActions();
+      focusTask(state.phase);
+    }
+  }
+}
+
+async function advanceTask() {
   const trial = currentTrial();
   if (els.next.disabled) return;
-  if (trial.finished) {
+  if (trial.finished && positionOfTrial() === 48) {
     completeExperiment();
     return;
   }
-
   const phase = state.phase;
   if (phase === "initial" && !trial.initial.trim()) {
-    toast(currentText().instructions.initialRequired);
+    toast("请先填写本题希望得到回答的问题。");
     els.initialInput.focus();
     return;
   }
@@ -269,26 +321,34 @@ function advanceTask() {
   }
   const next = nextPhase();
   if (next) {
-    if (phase === "initial") logAnchor("initial_submitted");
+    if (phase === "initial" && !trial.record.submissionId) {
+      await runStudyAction(async () => {
+        updateTrial(trial, await studyAction("question", { ...trialData(trial), question: trial.initial }));
+        logAnchor("initial_submitted");
+        enterPhase(next);
+      });
+      return;
+    }
     if (phase === "final-idea") logAnchor("final_idea_submitted");
     if (next === "recall") logAnchor("thinking_ended");
     enterPhase(next);
     return;
   }
-
-  stopTimer();
-  trial.finished = true;
-  logAnchor("trial_completed");
-  if (state.stageIndex < stages.length - 1) {
-    state.stageIndex++;
-  } else if (state.roundIndex < state.rounds.length - 1) {
-    state.roundIndex++;
-    state.stageIndex = 0;
-  } else {
-    completeExperiment();
-    return;
-  }
-  enterPhase(currentPath()[0]);
+  await runStudyAction(async () => {
+    if (!trial.finished) {
+      if (!eventsForTrial(trial).some(event => event.type === "trial_completed")) logAnchor("trial_completed");
+      const record = await studyAction("save", { ...trialData(trial), finalIdea: trial.finalIdea,
+        recall: trial.recall, events: eventsForTrial(trial) });
+      updateTrial(trial, record);
+    }
+    const nextPosition = positionOfTrial() + 1;
+    if (nextPosition === 49) {
+      completeExperiment();
+      return;
+    }
+    await openPosition(nextPosition);
+    enterPhase(currentPath()[0]);
+  });
 }
 
 function previousStep() {
@@ -297,64 +357,54 @@ function previousStep() {
   enterPhase(path[path.indexOf(state.phase) - 1], "step_back");
 }
 
-function repeatRound() {
+async function repeatRound() {
   if (els.refreshMode.disabled) return;
-  logAnchor("round_replaced");
-  const round = currentRound();
-  const replacement = reserveQuestionSets[state.nextReserve++];
-  round.attempts.push(createAttempt(round, replacement));
-  state.stageIndex = 0;
-  enterPhase(currentPath()[0]);
+  await runStudyAction(async () => {
+    logAnchor("round_replaced");
+    await saveEvents();
+    const updated = await studyAction("reserve", { attempt: state.study.noAiAttempt });
+    restoreStudyRecords(updated, readStudyCheckpoint());
+    await openPosition(0);
+    enterPhase(currentPath()[0]);
+  });
 }
 
-function aiInput() {
-  const prior = currentAttempt().trials.slice(0, state.stageIndex)
-    .flatMap((item, index) => {
-      const answer = (item.source === "A" ? item.aiReply : item.finalIdea).trim();
-      return answer ? [`${currentText().stages[index]}（${item.source}）：${answer}`] : [];
-    }).join("\n");
-  const initial = `本题初步想法：\n${currentTrial().initial.trim()}`;
-  const context = prior ? `\n\n此前活动的回答（供参考）：\n${prior}` : "";
-  return (initial + context).slice(0, 12000);
-}
-
-async function sendAiMessage() {
+async function sendAiMessage(recover = false) {
   const trial = currentTrial();
-  if (state.phase !== "ai-response" || !trial.initial.trim() || trial.pending || trial.aiReply) return;
+  if (state.phase !== "ai-response" || !trial.record.submissionId || trial.pending || trial.aiReply ||
+      trial.record.aiStatus === "failed") return;
   const session = state;
-  const question = currentQuestion();
   trial.pending = true;
   trial.aiError = "";
   stopTimer();
-  logAnchor("ai_requested");
+  const statusOnly = recover || trial.recovering || trial.record.aiStatus === "running";
+  if (!statusOnly && !eventsForTrial(trial).some(event => event.type === "ai_requested")) logAnchor("ai_requested");
+  rememberStudy();
   updateTaskActions();
   try {
-    const payload = await requestExperimentApi("ai", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(45000),
-      body: JSON.stringify({
-        condition: currentRound().mode, stage: question.name, stageIndex: state.stageIndex + 1,
-        taskPrompt: fullQuestionText(question),
-        participantInput: aiInput(), sessionId: state.promptSession.sessionId
-      })
-    });
-    if (typeof payload.text !== "string" || !payload.text.trim()) throw new Error("AI 未返回文字，请重试。");
-    if (state !== session) return;
-    trial.aiReply = payload.text.trim();
-    trial.aiReplyAt = beijingTimestamp();
-    logAnchor("ai_answered");
-  } catch (error) {
-    if (state !== session) return;
-    trial.aiError = error.name === "TimeoutError" ? "AI 回答超时，请重试。" : error.message || "AI 请求失败，请重试。";
-    logAnchor("ai_failed");
+    let record = await studyAction(statusOnly ? "status" : "ai", trialData(trial));
+    while (record.aiStatus === "running" && state === session && currentTrial() === trial) {
+      await new Promise(resolve => window.setTimeout(resolve, 1200));
+      if (state !== session || currentTrial() !== trial) return;
+      record = await studyAction("status", trialData(trial));
+    }
+    if (state !== session || currentTrial() !== trial) return;
+    updateTrial(trial, record);
+    trial.recovering = false;
+    const eventType = record.aiStatus === "answered" ? "ai_answered" : record.aiStatus === "failed" ? "ai_failed" : "";
+    if (eventType && !eventsForTrial(trial).some(event => event.type === eventType)) logAnchor(eventType);
+  } catch {
+    if (state !== session || currentTrial() !== trial) return;
+    trial.recovering = true;
+    trial.aiError = "连接中断。请查询原请求状态，问题和分工已保留。";
   } finally {
-    if (state === session) {
+    if (state === session && currentTrial() === trial) {
       trial.pending = false;
       els.aiAnswer.textContent = trial.aiReply;
       updateTaskActions();
-      startTimer();
-      (trial.aiReply ? els.next : els.sendAi).focus({ preventScroll: true });
+      if (trial.record.aiStatus === "answered") startTimer();
+      rememberStudy();
+      focusTask("ai-response");
     }
   }
 }
@@ -373,46 +423,18 @@ function toggleFullscreen() {
   }
 }
 
-async function startExperiment(event) {
-  event.preventDefault();
-  const id = els.participant.value.trim();
-  if (!id) {
-    els.participantError.textContent = "请输入实验编号后继续。";
-    els.participant.focus();
-    return;
-  }
-  if (els.start.disabled) return;
-  els.start.disabled = els.participant.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = true;
-  els.start.textContent = "正在锁定版本…";
-  els.participantError.textContent = "";
-  const requestedFullscreen = document.fullscreenEnabled && !document.fullscreenElement;
-  if (requestedFullscreen) toggleFullscreen();
-  try {
-    const session = await requestExperimentApi("prompt-session?protocol=cpg&content=1", {
-      method: "POST", signal: AbortSignal.timeout(12000)
-    });
-    if (typeof session.sessionId !== "string" || !Number.isSafeInteger(session.version) || session.version < 1) {
-      throw new Error("服务未返回有效版本。");
-    }
-    if (session.protocol !== "cpg") throw new Error("C／P／G 实验服务正在更新，请稍后重试。");
-    if (!Number.isSafeInteger(session.taskContent?.version) || !session.taskContent.content?.instructions?.noAiIntro) {
-      throw new Error("题目与引导语服务正在更新，请稍后重试。");
-    }
-    state.promptSession = session;
-  } catch (error) {
-    els.participantError.textContent = `无法锁定本场实验版本。 ${error.message}`;
-    if (requestedFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    return;
-  } finally {
-    els.start.disabled = els.participant.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = false;
-    els.start.textContent = "进入实验";
+async function enterStudy(data, checkpoint) {
+  restoreStudyRecords(data, checkpoint);
+  const completed = data.completed >= 49;
+  if (completed) {
+    state.roundIndex = 6;
+    state.stageIndex = 6;
+    state.phase = "recall";
+  } else {
+    await openPosition(data.completed);
   }
 
-  state.participantId = id;
-  state.rounds = createExperimentPlan(id).map(round => ({
-    ...round, attempts: [createAttempt(round, round.questionSet)]
-  }));
-  els.headerParticipant.textContent = id;
+  els.headerParticipant.textContent = `${data.participantId} · 第 ${data.cycle} 周期 ${data.scheduleId}`;
   els.intro.classList.add("is-hidden");
   els.workspace.classList.remove("is-hidden");
   document.body.classList.add("is-experiment");
@@ -421,10 +443,69 @@ async function startExperiment(event) {
   els.exit.classList.remove("is-hidden");
   els.promptSettings.classList.add("is-hidden");
   els.taskContentButton.classList.add("is-hidden");
-  for (const id of ["initialTitle", "humanTitle", "aiTitle", "aiInstruction", "finalTitle", "recallTitle"]) {
+  $("#headerExport").disabled = !state.anchors.length;
+  state.hasUnexportedRecords = Boolean(state.anchors.length);
+  for (const id of ["aiTitle", "aiInstruction", "finalTitle", "recallTitle"]) {
     document.getElementById(id).textContent = currentText().instructions[id];
   }
-  enterPhase(currentPath()[0]);
+  $("#initialTitle").textContent = "填写本题希望得到回答的问题";
+  $("#humanTitle").textContent = "请自行回答刚刚锁定的问题";
+
+  if (completed) {
+    completeExperiment();
+    return;
+  }
+  const phase = restoreTrialPage(checkpoint);
+  if (!phase) {
+    enterPhase(currentPath()[0]);
+    return;
+  }
+  state.phase = phase;
+  showPhase(phase);
+  if (phase === "ai-response" && (currentTrial().record.aiStatus === "running" || currentTrial().recovering)) {
+    void sendAiMessage(true);
+  }
+}
+
+async function startOrResume(load, fullScreen = false) {
+  if (els.start.disabled) return;
+  els.start.disabled = els.participant.disabled = els.enrollment.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = true;
+  els.start.textContent = "正在读取场次…";
+  els.participantError.textContent = "";
+  const checkpoint = readStudyCheckpoint();
+  try {
+    const data = await load();
+    await enterStudy(data, checkpoint?.id === data.id ? checkpoint : null);
+  } catch (error) {
+    state = emptySession();
+    els.participantError.textContent = error.message;
+    if (fullScreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  } finally {
+    els.start.disabled = els.participant.disabled = els.enrollment.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = false;
+    els.start.textContent = "进入实验";
+  }
+}
+
+function startExperiment(event) {
+  event.preventDefault();
+  const participantId = els.participant.value.trim();
+  const enrollment = els.enrollment.valueAsNumber;
+  if (!participantId || !Number.isSafeInteger(enrollment) || enrollment < 1) {
+    els.participantError.textContent = "请输入实验编号及正整数入组序号。";
+    (participantId ? els.enrollment : els.participant).focus();
+    return;
+  }
+  if (els.start.disabled) return;
+  const requestedFullscreen = document.fullscreenEnabled && !document.fullscreenElement;
+  if (requestedFullscreen) toggleFullscreen();
+  void startOrResume(() => studyRequest("study", { participantId, enrollment }), requestedFullscreen);
+}
+
+function resumeAfterUnlock() {
+  const checkpoint = readStudyCheckpoint();
+  if (!state.study && checkpoint?.active && checkpoint.id) {
+    void startOrResume(() => studyRequest(`study/${checkpoint.id}`));
+  }
 }
 
 function resetToHome() {
@@ -439,6 +520,8 @@ function resetToHome() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   els.headerParticipant.textContent = "未开始";
   els.participant.value = "";
+  els.enrollment.value = "";
+  studyError("");
   els.workspace.classList.add("is-hidden");
   els.completion.classList.add("is-hidden");
   els.intro.classList.remove("is-hidden");
@@ -447,9 +530,19 @@ function resetToHome() {
   els.participant.focus();
 }
 
-function exitExperiment() {
-  if (!state.hasUnexportedRecords) {
+async function leaveStudy() {
+  if (state.busy) return;
+  await runStudyAction(async () => {
+    await saveEvents();
+    rememberStudy(false);
     resetToHome();
+  });
+}
+
+function exitExperiment() {
+  if (state.busy) return;
+  if (!state.hasUnexportedRecords) {
+    void leaveStudy();
     return;
   }
   els.exitDialog.returnValue = "";
@@ -460,47 +553,37 @@ function exportData() {
   if (!state.anchors.length) return;
   const lines = [
     "设计认知实验记录", `被试编号：${state.participantId}`,
-    `本场提示词版本（C / P / G）：v${state.promptSession.version}`,
-    `本场题目与引导语版本：v${state.promptSession.taskContent.version}`,
+    `场次：${state.study.id} · 入组序号：${state.study.enrollment} · 周期：${state.study.cycle} · 排程：${state.study.scheduleId}`,
+    `模型：${state.study.model} · 提示词：原始 C／P／G`,
+    `本场题目与引导语版本：v${state.study.taskContent.version}`,
     `导出时间：${beijingTimestamp()}`, "时间使用 ISO 8601 北京时间（UTC+8）",
     "回答来源：独立思考 = 口述回顾，H = 本人进一步思考，A = AI 回答", "", "【分配表】"
   ];
-  state.rounds.forEach((round, index) => {
-    lines.push(`第 ${index + 1} 轮 · ${modeLabel(round.mode)} · ${round.questionSet.id} · ${currentText().stages.map((name, i) => `${name} ${round.mode === "no-ai" ? "独立思考" : round.sources[i]}`).join(" / ")}`);
-  });
-  state.rounds.forEach((round, roundIndex) => {
+  for (const round of state.rounds) {
+    lines.push(round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material} ${round.sources.join("")}` : "No AI · 独立阶段");
     round.attempts.forEach(({ questionSet, trials }, attemptIndex) => {
-      trials.forEach((trial, stageIndex) => {
-        const anchors = state.anchors.filter(anchor => anchor.roundIndex === roundIndex &&
-          anchor.attemptIndex === attemptIndex && anchor.stageIndex === stageIndex);
-        if (!anchors.length) return;
-        const question = questionAt(questionSet, stageIndex, currentText());
+      for (const trial of trials) {
+        if (!trial.record) continue;
+        const record = trial.record;
         const status = attemptIndex < round.attempts.length - 1 ? "换题前记录" : trial.finished ? "已完成" : "未完成";
-        const independent = round.mode === "no-ai";
-        const sourceLabel = independent ? "独立思考" : trial.source;
         lines.push("", "========================================",
-          `第 ${roundIndex + 1} 轮 · ${modeLabel(round.mode)} · 题组 ${questionSet.id} · 尝试 ${attemptIndex + 1}（${status}）`,
-          `${stageIndex + 1} · ${question.name} · 回答来源 ${sourceLabel}`, `题干：${question.prompt}`);
-        if (question.caseText) lines.push(`案例：\n${question.caseText}`);
-        lines.push("", "【时间锚点】");
-        anchors.forEach(anchor => lines.push(`${anchor.timestamp}  ${anchor.type} · ${anchor.phase}`));
-        if (!independent) {
-          lines.push("", "【初步想法】", trial.initial);
-          if (trial.source === "A") {
-            lines.push("", "【AI 回答】");
-            if (trial.aiReplyAt) lines.push(trial.aiReplyAt);
-            lines.push(trial.aiReply);
-          }
-          lines.push("", "【最终想法】");
-          if (trial.finalIdeaAt) lines.push(trial.finalIdeaAt);
-          lines.push(trial.finalIdea);
+          round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material} · ${round.id}` : `No AI · ${questionSet.id} · 尝试 ${attemptIndex + 1}`,
+          `${round.number ? `题号 ${(round.number - 1) * 7 + record.step} · ` : ""}${record.task.name} · ${round.number ? trial.source : "独立思考"}（${status}）`,
+          `步号：${record.step} · 试次：${record.id}`, `题干：${record.task.prompt}`);
+        if (record.task.caseText) lines.push(`案例：\n${record.task.caseText}`);
+        if (record.materials.length) lines.push("【本步锁定素材】", ...record.materials.map(item =>
+          `第 ${item.step} 步 ${item.activity} · ${item.fieldName}：${item.text}`));
+        lines.push("【时间锚点】");
+        for (const event of eventsForTrial(trial)) lines.push(`${event.timestamp}  ${event.type} · ${event.phase} · ${event.id}`);
+        if (round.number) {
+          lines.push("", `提交标识：${record.submissionId ?? ""}`, "【锁定问题】", trial.initial);
+          if (trial.source === "A") lines.push("【AI 回答】", trial.aiReplyAt, trial.aiReply, trial.aiError);
+          lines.push("【最终想法】", trial.finalIdea);
         }
-        lines.push("", "【口述回顾】");
-        if (trial.recallAt) lines.push(trial.recallAt);
-        lines.push(trial.recall);
-      });
+        lines.push("【口述回顾】", trial.recall, `归档时间：${record.completedAt ?? ""}`);
+      }
     });
-  });
+  }
   const blob = new Blob(["\uFEFF", lines.join("\n")], { type: "text/plain;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -516,31 +599,34 @@ function completeExperiment() {
   els.completion.classList.remove("is-hidden");
   $("#completionSummary").textContent = `已完成 ${state.rounds.length * stages.length} 项任务。请导出记录交给实验员。`;
   setPointerHidden(false);
+  rememberStudy();
 }
 
+document.addEventListener("fieldwork:unlocked", resumeAfterUnlock);
+if (!document.body.classList.contains("site-locked")) resumeAfterUnlock();
 els.form.addEventListener("submit", startExperiment);
 els.initialInput.maxLength = els.finalIdea.maxLength = els.taskReview.maxLength = responseLimit;
 els.initialInput.addEventListener("input", () => {
   const trial = currentTrial();
   trial.initial = els.initialInput.value;
   state.hasUnexportedRecords = true;
-  trial.aiError = "";
+  rememberStudy();
 });
 els.finalIdea.addEventListener("input", () => {
   const trial = currentTrial();
   trial.finalIdea = els.finalIdea.value;
   state.hasUnexportedRecords = true;
-  trial.finalIdeaAt = trial.finalIdea.trim() ? beijingTimestamp() : "";
+  rememberStudy();
 });
 els.taskReview.addEventListener("input", () => {
   const trial = currentTrial();
   trial.recall = els.taskReview.value;
   state.hasUnexportedRecords = true;
-  trial.recallAt = trial.recall.trim() ? beijingTimestamp() : "";
+  rememberStudy();
 });
 $("#headerExport").addEventListener("click", exportData);
 $("#completionExport").addEventListener("click", exportData);
-$("#returnHome").addEventListener("click", resetToHome);
+$("#returnHome").addEventListener("click", leaveStudy);
 $("#returnLastTask").addEventListener("click", () => {
   els.completion.classList.add("is-hidden");
   els.workspace.classList.remove("is-hidden");
@@ -551,7 +637,7 @@ $("#returnLastTask").addEventListener("click", () => {
 els.fullscreen.addEventListener("click", toggleFullscreen);
 els.exit.addEventListener("click", exitExperiment);
 els.exitDialog.addEventListener("close", () => {
-  if (els.exitDialog.returnValue === "exit") resetToHome();
+  if (els.exitDialog.returnValue === "exit") void leaveStudy();
 });
 document.addEventListener("fullscreenchange", () => {
   els.fullscreen.textContent = document.fullscreenElement ? "退出全屏" : "全屏";
@@ -559,20 +645,26 @@ document.addEventListener("fullscreenchange", () => {
 els.bell.addEventListener("pointerdown", event => {
   if (event.pointerType === "mouse") event.preventDefault();
 });
-els.bell.addEventListener("click", () => logAnchor("bell_pressed"));
+els.bell.addEventListener("click", () => {
+  logAnchor("bell_pressed");
+  void saveEvents().catch(() => { /* The same event IDs are saved with the task. */ });
+});
 els.previous.addEventListener("click", previousStep);
 els.refreshMode.addEventListener("click", repeatRound);
 els.next.addEventListener("click", advanceTask);
-els.sendAi.addEventListener("click", sendAiMessage);
+els.sendAi.addEventListener("click", () => sendAiMessage());
+window.addEventListener("online", () => {
+  if (state.study && currentTrial()?.recovering) void sendAiMessage(true);
+});
 
 function blocksTaskPointer(target) {
   return els.taskContent.classList.contains("pointer-hidden") &&
-    els.taskContent.contains(target) && !target.closest(".voice-field, textarea, label[for], .input-action");
+    els.taskContent.contains(target) && !target.closest(".voice-field, textarea, label[for], .input-action, .study-materials");
 }
 document.addEventListener("click", event => {
   const mouseClick = event.detail > 0 && event.pointerType !== "touch";
   const hiddenPointerClick = mouseClick && blocksTaskPointer(event.target);
-  const repeatedTaskClick = mouseClick && event.detail > 1 && event.target.closest(".task-actions button:not(#bellButton)");
+  const repeatedTaskClick = mouseClick && event.detail > 1 && event.target.closest(".task-actions button");
   if (!hiddenPointerClick && !repeatedTaskClick) return;
   event.preventDefault();
   event.stopImmediatePropagation();
