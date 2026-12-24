@@ -108,8 +108,9 @@ function restoreStudyRecords(data, checkpoint) {
 function restoreTrialPage(checkpoint) {
   const trial = currentTrial();
   const record = trial.record;
-  const savedPhase = checkpoint?.phase;
-  const phase = savedPhase === "recall" && currentRound().number ? "final-idea" : savedPhase;
+  let phase = checkpoint?.phase;
+  if (phase === "recall" && currentRound().number) phase = "final-idea";
+  if (phase === "human-thinking") phase = "human-reflection";
   if (checkpoint?.trialId === record.id && currentPath().includes(phase)) {
     if (!record.submissionId) {
       trial.initial = checkpoint.initial;
@@ -125,12 +126,8 @@ function restoreTrialPage(checkpoint) {
     trial.seconds = checkpoint.seconds;
     trial.thinkingStarted = checkpoint.thinkingStarted;
     trial.recovering = Boolean(checkpoint.aiStarted && record.aiStatus === "unused");
-    // Older checkpoints may already be past the H page without a typed answer.
-    if (trial.source === "H" && !trial.finished && !record.humanAnswer &&
-        (phase === "human-reflection" || phase === "final-idea")) return "human-thinking";
     return phase;
   }
-  if (trial.source === "H" && record.humanAnswer) return "human-reflection";
-  if (record.question) return trial.source === "A" ? "ai-response" : "human-thinking";
+  if (record.question) return trial.source === "A" ? "ai-response" : "human-reflection";
   return null;
 }

@@ -33,10 +33,8 @@
       ["CPG · 初步构思页", "题目页之后，口述框下方的提问区。", {
         preInstruction: "提问框上方", initialBellHint: "提问框下方 · 敲铃提醒",
         assignmentHint: "提问框下方 · 回答分工", initialRequired: "未填问题时的弹出提示" }],
-      ["CPG · H 本人回答页", "提交问题后，本人回答的试次。", {
-        humanTitle: "已提交问题上方", humanBellHint: "本人回答框下方 · 敲铃提醒", humanRequired: "未填本人回答时的弹出提示" }],
-      ["CPG · H 继续思考页", "仅限 H 试次，位于本人回答页之后、最终想法页之前。", {
-        humanReflectionTitle: "本人回答上方 · 思考提示", aiBellHint: "本人回答下方 · 与 AI 回答页共用的敲铃提醒" }],
+      ["CPG · H 继续思考页", "提交问题和 Pre 评分后直接显示，位于最终想法页之前。", {
+        humanReflectionTitle: "已提交问题上方 · 思考提示", aiBellHint: "已提交问题下方 · 与 AI 回答页共用的敲铃提醒" }],
       ["CPG · A AI 回答页", "提交问题后，AI 回答的试次。", {
         aiTitle: "问题和回复上方的标题", sendAi: "生成回答按钮", waitingAi: "生成中 · 按钮文字",
         retryAi: "重试按钮", aiInstruction: "收到回复后 · 回复下方的思考提示", aiBellHint: "思考提示下方 · 与 H 继续思考页共用的敲铃提醒" }],

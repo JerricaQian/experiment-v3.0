@@ -422,9 +422,6 @@ export async function studyRoute(request, env, ctx, protocol) {
     if (trial.completed_at) return reply(publicTrial(trial));
     if (position !== await nextPosition(db, session) ||
         (position < 7 && trial.attempt !== session.no_ai_attempt)) return reply({ error: "当前任务已变更，请重新载入。" }, 409);
-    if (trial.source === "H" && !trial.human_answer) {
-      return reply({ error: "请先填写并提交本人回答。" }, 409);
-    }
     if (!textWithin(body.recall, 12000) || (trial.source !== "independent" &&
         (!trial.question || !textWithin(body.finalIdea, maxInputLength) || !body.finalIdea.trim())) ||
         (trial.source === "A" && trial.ai_status !== "answered")) {
@@ -469,6 +466,7 @@ export async function studyRoute(request, env, ctx, protocol) {
     return sameSubmission(locked) ? reply(publicTrial(locked)) : reply({ error: "本题已由另一个页面提交，请重新载入。" }, 409);
   }
 
+  // Older tabs may still submit an answer from the retired H input page.
   if (action === "human") {
     if (trial.source !== "H" || !trial.question || !submissionId || submissionId !== trial.submission_id) {
       return reply({ error: "本人回答与当前 H 试次的锁定问题不匹配。" }, 409);
