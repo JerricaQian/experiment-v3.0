@@ -57,25 +57,68 @@ export function makeUserText(task, materials, question) {
   return blocks.join("\n");
 }
 
-export function studySchema(db) {
+function studyTables(db, suffix = "") {
+  const sessions = `study_sessions${suffix}`;
+  const trials = `study_trials${suffix}`;
+  const events = `study_events${suffix}`;
   return [
-    db.prepare(`CREATE TABLE IF NOT EXISTS study_sessions (
-      id TEXT PRIMARY KEY, participant TEXT NOT NULL, enrollment INTEGER NOT NULL UNIQUE,
+    db.prepare(`CREATE TABLE ${sessions} (
+      id TEXT PRIMARY KEY, participant TEXT NOT NULL, enrollment INTEGER NOT NULL,
       plan TEXT NOT NULL, copy TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL,
-      no_ai_attempt INTEGER NOT NULL DEFAULT 0
+      no_ai_attempt INTEGER NOT NULL DEFAULT 0, run_number INTEGER NOT NULL DEFAULT 1,
+      UNIQUE (enrollment, run_number)
     )`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS study_trials (
-      id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES study_sessions(id), position INTEGER NOT NULL,
+    db.prepare(`CREATE TABLE ${trials} (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ${sessions}(id), position INTEGER NOT NULL,
       attempt INTEGER NOT NULL DEFAULT 0, round_id TEXT NOT NULL, step INTEGER NOT NULL, source TEXT NOT NULL,
       task TEXT NOT NULL, materials TEXT NOT NULL, submission_id TEXT, question TEXT,
       ai_status TEXT NOT NULL DEFAULT 'unused', ai_started INTEGER, ai_reply TEXT, ai_error TEXT,
       ai_at TEXT, final_idea TEXT, recall TEXT, completed_at TEXT, UNIQUE (session_id, position, attempt)
     )`),
-    db.prepare(`CREATE TABLE IF NOT EXISTS study_events (
-      id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES study_sessions(id),
-      trial_id TEXT NOT NULL REFERENCES study_trials(id), data TEXT NOT NULL
+    db.prepare(`CREATE TABLE ${events} (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ${sessions}(id),
+      trial_id TEXT NOT NULL REFERENCES ${trials}(id), data TEXT NOT NULL
     )`)
   ];
+}
+
+const preparedStudyDatabases = new WeakSet();
+
+export async function prepareStudySchema(db) {
+  if (preparedStudyDatabases.has(db)) return;
+  const tableExists = name => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").bind(name).first();
+  if (await tableExists("study_checkpoints")) {
+    preparedStudyDatabases.add(db);
+    return;
+  }
+  const legacy = await tableExists("study_sessions");
+  const upgrade = legacy ? [
+    ...studyTables(db, "_next"),
+    db.prepare(`INSERT INTO study_sessions_next (id, participant, enrollment, plan, copy, model, created_at, no_ai_attempt)
+      SELECT id, participant, enrollment, plan, copy, model, created_at, no_ai_attempt FROM study_sessions`),
+    db.prepare("INSERT INTO study_trials_next SELECT * FROM study_trials"),
+    db.prepare("INSERT INTO study_events_next SELECT * FROM study_events"),
+    db.prepare("DROP TABLE study_events"),
+    db.prepare("DROP TABLE study_trials"),
+    db.prepare("DROP TABLE study_sessions"),
+    db.prepare("ALTER TABLE study_sessions_next RENAME TO study_sessions"),
+    db.prepare("ALTER TABLE study_trials_next RENAME TO study_trials"),
+    db.prepare("ALTER TABLE study_events_next RENAME TO study_events")
+  ] : studyTables(db);
+  try {
+    // D1 commits the schema upgrade and all preserved rows together.
+    await db.batch([
+      ...upgrade,
+      db.prepare(`CREATE TABLE study_checkpoints (
+        session_id TEXT PRIMARY KEY REFERENCES study_sessions(id),
+        trial_id TEXT NOT NULL REFERENCES study_trials(id), data TEXT NOT NULL
+      )`)
+    ]);
+  } catch (error) {
+    // Another Worker can finish this upgrade while this request is waiting.
+    if (!await tableExists("study_checkpoints")) throw error;
+  }
+  preparedStudyDatabases.add(db);
 }
 
 const nowText = () => new Date().toISOString();
@@ -87,13 +130,16 @@ const publicTrial = row => ({
 });
 
 async function sessionView(db, session) {
-  const { results: trials } = await db.prepare("SELECT * FROM study_trials WHERE session_id = ? ORDER BY position, attempt")
-    .bind(session.id).all();
-  const { results: events } = await db.prepare("SELECT trial_id, data FROM study_events WHERE session_id = ? ORDER BY rowid")
-    .bind(session.id).all();
+  const [{ results: trials }, { results: events }, checkpoint] = await Promise.all([
+    db.prepare("SELECT * FROM study_trials WHERE session_id = ? ORDER BY position, attempt").bind(session.id).all(),
+    db.prepare("SELECT trial_id, data FROM study_events WHERE session_id = ? ORDER BY rowid").bind(session.id).all(),
+    db.prepare("SELECT trial_id, data FROM study_checkpoints WHERE session_id = ?").bind(session.id).first()
+  ]);
   const active = trials.filter(row => row.position >= 7 || row.attempt === session.no_ai_attempt);
   return {
-    id: session.id, participantId: session.participant, enrollment: session.enrollment,
+    id: session.id, participantId: session.participant, enrollment: session.enrollment, runNumber: session.run_number,
+    archived: Boolean(session.archived),
+    checkpoint: checkpoint ? { ...JSON.parse(checkpoint.data), trialId: checkpoint.trial_id, id: session.id } : null,
     ...JSON.parse(session.plan), model: session.model, taskContent: JSON.parse(session.copy),
     noAiAttempt: session.no_ai_attempt, completed: active.filter(row => row.completed_at).length,
     trials: trials.map(publicTrial), events: events.map(row => ({ ...JSON.parse(row.data), trialId: row.trial_id }))
@@ -179,9 +225,44 @@ function textWithin(value, limit) {
   return typeof value === "string" && value.length <= limit;
 }
 
+function latestSession(db, enrollment) {
+  return db.prepare("SELECT * FROM study_sessions WHERE enrollment = ? ORDER BY run_number DESC LIMIT 1")
+    .bind(enrollment).first();
+}
+
+async function restartSession(db, previous, reply) {
+  const id = crypto.randomUUID();
+  const nextRun = previous.run_number + 1;
+  await db.prepare(`INSERT OR IGNORE INTO study_sessions (id, participant, enrollment, plan, copy, model, created_at, run_number)
+    SELECT ?, participant, enrollment, ?, copy, model, ?, ?
+    FROM study_sessions AS original WHERE original.id = ? AND NOT EXISTS (
+      SELECT 1 FROM study_sessions AS newer
+      WHERE newer.enrollment = original.enrollment AND newer.run_number > original.run_number
+    )`).bind(id, JSON.stringify(scheduleFor(previous.enrollment, id)), nowText(), nextRun, previous.id).run();
+  const latest = await latestSession(db, previous.enrollment);
+  if (latest.run_number !== nextRun) {
+    return reply({ error: "已有更新的实验场次，请返回编号页重新进入。" }, 409);
+  }
+  return reply(await sessionView(db, latest));
+}
+
+const checkpointPhases = new Set(["cpg-intro", "mode-intro", "stage", "resting", "question",
+  "initial", "human-thinking", "ai-response", "final-idea", "recall"]);
+
+function validatedCheckpoint(checkpoint) {
+  if (!checkpointPhases.has(checkpoint?.phase) ||
+      !Number.isInteger(checkpoint.seconds) || checkpoint.seconds < 0 || checkpoint.seconds > 90 ||
+      ![checkpoint.initial, checkpoint.finalIdea, checkpoint.recall].every(value => textWithin(value, maxInputLength))) {
+    return null;
+  }
+  return { phase: checkpoint.phase, seconds: checkpoint.seconds, initial: checkpoint.initial,
+    finalIdea: checkpoint.finalIdea, recall: checkpoint.recall,
+    thinkingStarted: Boolean(checkpoint.thinkingStarted), aiStarted: Boolean(checkpoint.aiStarted) };
+}
+
 export async function studyRoute(request, env, ctx, protocol) {
   const path = new URL(request.url).pathname;
-  const match = /^\/api\/study(?:\/([0-9a-f-]{36})(?:\/(open|question|ai|status|save|log|reserve))?)?$/.exec(path);
+  const match = /^\/api\/study(?:\/([0-9a-f-]{36})(?:\/(open|question|ai|status|save|log|reserve|restart))?)?$/.exec(path);
   const reply = protocol.reply;
   const db = env.PROMPTS_DB;
   if (!match) return reply({ error: "无效的实验地址。" }, 404);
@@ -195,7 +276,7 @@ export async function studyRoute(request, env, ctx, protocol) {
     if (!participant || participant.length > 24 || !Number.isSafeInteger(enrollment) || enrollment < 1) {
       return reply({ error: "请填写实验编号与正整数入组序号。" }, 400);
     }
-    const existing = await db.prepare("SELECT * FROM study_sessions WHERE enrollment = ?").bind(enrollment).first();
+    const existing = await latestSession(db, enrollment);
     if (existing) {
       if (existing.participant !== participant) return reply({ error: "该入组序号已绑定其他实验编号，请主试核对。" }, 409);
       return reply(await sessionView(db, existing));
@@ -208,15 +289,20 @@ export async function studyRoute(request, env, ctx, protocol) {
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .bind(sessionId, participant, enrollment, JSON.stringify(scheduleFor(enrollment, sessionId)),
         JSON.stringify(copy), env.OPENAI_MODEL?.trim() || protocol.defaultModel, nowText()).run();
-    const session = await db.prepare("SELECT * FROM study_sessions WHERE enrollment = ?").bind(enrollment).first();
+    const session = await latestSession(db, enrollment);
     if (session.participant !== participant) return reply({ error: "该入组序号已绑定其他实验编号，请主试核对。" }, 409);
     return reply(await sessionView(db, session));
   }
 
-  const session = await db.prepare("SELECT * FROM study_sessions WHERE id = ?").bind(id).first();
+  const session = await db.prepare(`SELECT original.*, EXISTS (
+    SELECT 1 FROM study_sessions AS newer
+    WHERE newer.enrollment = original.enrollment AND newer.run_number > original.run_number
+  ) AS archived FROM study_sessions AS original WHERE original.id = ?`).bind(id).first();
   if (!session) return reply({ error: "找不到此场次。" }, 404);
   if (!action && request.method === "GET") return reply(await sessionView(db, session));
   if (request.method !== "POST" || !body) return reply({ error: "无效的实验请求。" }, 400);
+  if (action === "restart") return restartSession(db, session, reply);
+  if (session.archived && action !== "log") return reply({ error: "此场次已归档，请返回编号页进入最新场次。" }, 409);
 
   if (action === "reserve") {
     const updated = await db.prepare(`UPDATE study_sessions SET no_ai_attempt = no_ai_attempt + 1
@@ -252,7 +338,16 @@ export async function studyRoute(request, env, ctx, protocol) {
       SELECT json_extract(value, '$.id'), ?, ?, value FROM json_each(?)`)
       .bind(id, trial.id, JSON.stringify(eventsToSave));
     if (action === "log") {
-      if (events.length) await saveMarkers.run();
+      if (body.checkpoint === undefined) {
+        if (events.length) await saveMarkers.run();
+      } else {
+        const checkpoint = validatedCheckpoint(body.checkpoint);
+        if (!checkpoint) return reply({ error: "当前页面进度无法保存。" }, 400);
+        const saveCheckpoint = db.prepare(`INSERT INTO study_checkpoints (session_id, trial_id, data) VALUES (?, ?, ?)
+          ON CONFLICT(session_id) DO UPDATE SET trial_id = excluded.trial_id, data = excluded.data`)
+          .bind(id, trial.id, JSON.stringify(checkpoint));
+        await db.batch([saveMarkers, saveCheckpoint]);
+      }
       return reply({ saved: true });
     }
     if (trial.source !== "independent" && (!submissionId || submissionId !== trial.submission_id)) {

@@ -34,7 +34,7 @@ const els = {
   taskPanel: $("#taskPanel"), taskContent: $("#taskContent"), taskStimulus: $("#taskStimulus"),
   fullscreen: $("#fullscreenButton"), exit: $("#exitButton"), completion: $("#completion"), aiCard: $("#aiCard"),
   aiAnswer: $("#aiAnswer"), aiInstruction: $("#aiInstruction"), sendAi: $("#sendAi"), aiFootnote: $("#aiFootnote"), toast: $("#toast"),
-  helpDialog: $("#helpDialog"), exitDialog: $("#exitDialog"), restScreen: $("#restScreen")
+  helpDialog: $("#helpDialog"), exitDialog: $("#exitDialog"), reentryDialog: $("#reentryDialog"), restScreen: $("#restScreen")
 };
 
 function createAttempt(round, questionSet) {
@@ -462,20 +462,36 @@ async function enterStudy(data, checkpoint) {
   }
 }
 
-async function startOrResume(load, fullScreen = false) {
+function askStudyReentry(data) {
+  $("#reentryProgress").textContent = `实验编号 ${data.participantId}，入组序号 ${data.enrollment}。上次已归档 ${data.completed} / 49 项。`;
+  els.reentryDialog.returnValue = "cancel";
+  return new Promise(resolve => {
+    els.reentryDialog.addEventListener("close", () => resolve(els.reentryDialog.returnValue), { once: true });
+    els.reentryDialog.showModal();
+  });
+}
+
+async function startOrResume(load, { fullScreen = false, askReentry = false } = {}) {
   if (els.start.disabled) return;
   els.start.disabled = els.participant.disabled = els.enrollment.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = true;
   els.start.textContent = "正在读取场次…";
   els.participantError.textContent = "";
   const checkpoint = readStudyCheckpoint();
   try {
-    const data = await load();
-    await enterStudy(data, checkpoint?.id === data.id ? checkpoint : null);
+    let data = await load();
+    if (askReentry && data.trials.length) {
+      const choice = await askStudyReentry(data);
+      if (choice === "restart") data = await studyRequest(`study/${data.id}/restart`, {});
+      else if (choice === "continue") data = await studyRequest(`study/${data.id}`);
+      else return;
+    }
+    if (data.archived) throw new Error("此场次已归档，请重新输入实验编号和入组序号。");
+    await enterStudy(data, checkpoint?.id === data.id ? checkpoint : data.checkpoint);
   } catch (error) {
     state = emptySession();
     els.participantError.textContent = error.message;
-    if (fullScreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   } finally {
+    if (!state.study && fullScreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
     els.start.disabled = els.participant.disabled = els.enrollment.disabled = els.promptSettings.disabled = els.taskContentButton.disabled = false;
     els.start.textContent = "进入实验";
   }
@@ -493,7 +509,7 @@ function startExperiment(event) {
   if (els.start.disabled) return;
   const requestedFullscreen = document.fullscreenEnabled && !document.fullscreenElement;
   if (requestedFullscreen) toggleFullscreen();
-  void startOrResume(() => studyRequest("study", { participantId, enrollment }), requestedFullscreen);
+  void startOrResume(() => studyRequest("study", { participantId, enrollment }), { fullScreen: requestedFullscreen, askReentry: true });
 }
 
 function resumeAfterUnlock() {
@@ -528,7 +544,7 @@ function resetToHome() {
 async function leaveStudy() {
   if (state.busy) return;
   await runStudyAction(async () => {
-    await saveEvents();
+    await saveEvents(currentTrial(), captureStudyCheckpoint(false));
     rememberStudy(false);
     resetToHome();
   });
@@ -548,7 +564,7 @@ function exportData() {
   if (!state.anchors.length) return;
   const lines = [
     "设计认知实验记录", `被试编号：${state.participantId}`,
-    `场次：${state.study.id} · 入组序号：${state.study.enrollment} · 周期：${state.study.cycle} · 排程：${state.study.scheduleId}`,
+    `场次：${state.study.id} · 入组序号：${state.study.enrollment} · 第 ${state.study.runNumber ?? 1} 次 · 周期：${state.study.cycle} · 排程：${state.study.scheduleId}`,
     `模型：${state.study.model} · 提示词：原始 C／P／G`,
     `本场题目与引导语版本：v${state.study.taskContent.version}`,
     `导出时间：${beijingTimestamp()}`, "时间使用 ISO 8601 北京时间（UTC+8）",

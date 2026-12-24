@@ -45,24 +45,27 @@ function readStudyCheckpoint() {
   }
 }
 
-function rememberStudy(active = true) {
-  if (!state.study || !currentTrial()?.record) return;
+function captureStudyCheckpoint(active) {
   const trial = currentTrial();
-  const draft = {
+  return {
     id: state.study.id, active, trialId: trial.record.id, phase: state.phase,
     initial: trial.initial, finalIdea: trial.finalIdea, recall: trial.recall,
     seconds: trial.seconds, thinkingStarted: trial.thinkingStarted, aiStarted: trial.pending || trial.recovering,
     events: state.anchors.filter(event => event.trialId === trial.record.id)
   };
-  try { sessionStorage.setItem(studyCheckpointKey, JSON.stringify(draft)); } catch { /* The server retains submitted records. */ }
+}
+
+function rememberStudy(active = true) {
+  if (!state.study || !currentTrial()?.record) return;
+  try { sessionStorage.setItem(studyCheckpointKey, JSON.stringify(captureStudyCheckpoint(active))); } catch { /* The server retains submitted records. */ }
 }
 
 function eventsForTrial(trial) {
   return state.anchors.filter(event => event.trialId === trial.record.id);
 }
 
-function saveEvents(trial = currentTrial()) {
-  return studyAction("log", { ...trialData(trial), events: eventsForTrial(trial) });
+function saveEvents(trial = currentTrial(), checkpoint) {
+  return studyAction("log", { ...trialData(trial), events: eventsForTrial(trial), checkpoint });
 }
 
 async function openPosition(position) {

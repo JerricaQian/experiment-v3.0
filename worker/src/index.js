@@ -1,5 +1,5 @@
 import defaultTaskContent from "../../task-content.json" with { type: "json" };
-import { studyRoute, studySchema } from "./study-protocol.js";
+import { prepareStudySchema, studyRoute } from "./study-protocol.js";
 
 const legacyPrompts = {
   HC: { role: "你是设计认知实验中的人组织协同助手。请按照参与者指定的当前认知任务提供具体分析、信息、关系或判断依据。不得主动改变下一步认知任务，不得代替参与者完成整个设计活动。输出应帮助参与者继续思考和整合。", format: "" },
@@ -121,7 +121,6 @@ function buildSystemPrompt(prompt, { condition, stage, taskPrompt }) {
 async function prepareDatabase(db) {
   if (initializedDatabases.has(db)) return;
   await db.batch([
-    ...studySchema(db),
     db.prepare("CREATE TABLE IF NOT EXISTS prompt_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, prompts TEXT NOT NULL, published_at TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS task_content_versions (version INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, published_at TEXT NOT NULL)"),
     db.prepare("INSERT OR IGNORE INTO task_content_versions (version, content, published_at) VALUES (1, ?, ?)")
@@ -342,22 +341,24 @@ export default {
     if (!origin) return json({ error: "Origin not allowed" }, 403, "");
     const { pathname, searchParams } = new URL(request.url);
     const usesCpg = searchParams.get("protocol") === "cpg";
+    const studyPath = pathname === "/api/study" || pathname.startsWith("/api/study/");
     const db = env.PROMPTS_DB;
     try {
       if (pathname !== ACCESS_PATH && pathname !== "/api/prompt-session" && pathname !== "/api/ai" &&
           pathname !== ADMIN_PREFIX && !pathname.startsWith(`${ADMIN_PREFIX}/`) &&
           pathname !== TASK_CONTENT_PATH && pathname !== `${TASK_CONTENT_PATH}/publish` &&
-          pathname !== "/api/study" && !pathname.startsWith("/api/study/")) {
+          !studyPath) {
         return json({ error: "Not found" }, 404, origin);
       }
       if (!env.SITE_PASSWORD) return json({ error: "网站入口密码尚未配置。" }, 503, origin);
       if (!db) return json({ error: "提示词存储尚未配置。" }, 503, origin);
       await prepareDatabase(db);
+      if (studyPath) await prepareStudySchema(db);
       const now = Math.floor(Date.now() / 1000);
       if (pathname === ACCESS_PATH && request.method === "POST") return await grantSiteAccess(request, env, db, now, origin);
       if (!await authorizeSiteAccess(request, db, now)) return json({ error: "请先输入网站密码。" }, 401, origin);
       if (pathname === ACCESS_PATH && request.method === "GET") return json({ granted: true }, 200, origin);
-      if (pathname === "/api/study" || pathname.startsWith("/api/study/")) {
+      if (studyPath) {
         return await studyRoute(request, env, ctx, {
           reply: (data, status = 200) => json(data, status, origin),
           latestContent: () => latestTaskContent(db),

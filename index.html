@@ -131,6 +131,7 @@
                 <div class="response-copy">
                   <h2 id="humanTitle">请自行回答刚刚锁定的问题</h2>
                   <p class="response-text" id="initialThought"></p>
+                  <p class="task-hint">请回答完成后敲铃</p>
                 </div>
               </section>
               <section class="response-card is-hidden" id="aiCard" aria-labelledby="aiTitle">
@@ -265,6 +266,17 @@
       <p class="prompt-settings-status" id="taskContentStatus" role="status"></p>
     </dialog>
 
+    <dialog id="reentryDialog" aria-labelledby="reentryTitle" aria-describedby="reentryProgress">
+      <h2 id="reentryTitle">已找到上一次的实验记录</h2>
+      <p id="reentryProgress"></p>
+      <p>重新开始会从 No AI 阶段开始，上一场记录会单独保留。</p>
+      <form class="exit-actions" method="dialog">
+        <button class="button button-secondary" type="submit" value="cancel">取消</button>
+        <button class="button button-secondary" type="submit" value="restart">重新开始</button>
+        <button class="button button-primary" type="submit" value="continue" autofocus>继续上次进度</button>
+      </form>
+    </dialog>
+
     <dialog id="exitDialog" aria-labelledby="exitTitle">
       <h2 id="exitTitle">本场实验有未导出的记录</h2>
       <form class="exit-actions" method="dialog">
@@ -289,8 +301,8 @@
     <script src="questions.js?v=task-content-1"></script>
     <script src="experiment-plan.js?v=cpg-combined-1"></script>
     <script src="site-access.js?v=study-1"></script>
-    <script src="study-client.js?v=cpg-combined-1"></script>
-    <script src="app.js?v=cpg-combined-1"></script>
+    <script src="study-client.js?v=study-reentry-1"></script>
+    <script src="app.js?v=study-reentry-1"></script>
     <script src="prompt-settings.js?v=cpg-combined-1"></script>
     <script src="task-content-editor.js?v=round-intro-1"></script>
     <script src="voice.js?v=cpg-5"></script>

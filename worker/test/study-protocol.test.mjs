@@ -270,3 +270,45 @@ test("a missing or oversized prior final idea pauses the experiment before the n
   const paused = (await simulation.call(root)).data;
   assert.equal(paused.trials.length, 8);
 });
+
+test("re-entering resumes the latest run while restarting preserves the old records and allocation", async () => {
+  const simulation = fixture(() => assert.fail("Re-entry does not use the model"));
+  await simulation.authenticate();
+  const identityFields = { participantId: "MOCK-REENTRY", enrollment: 37 };
+  const { data: original } = await simulation.call("study", identityFields);
+  const root = `study/${original.id}`;
+  const first = (await simulation.call(`${root}/open`, { position: 0 })).data;
+  const marker = { id: crypto.randomUUID(), type: "bell_pressed", phase: "recall", timestamp: "2026-12-24T12:15:00.000+08:00" };
+  assert.equal((await simulation.call(`${root}/save`, { ...identity(first), recall: "旧场次已归档", events: [marker] })).status, 200);
+  const second = (await simulation.call(`${root}/open`, { position: 1 })).data;
+  const checkpoint = { phase: "recall", recall: "正在填写的口述", finalIdea: "", initial: "", seconds: 43,
+    thinkingStarted: true, aiStarted: false };
+  assert.equal((await simulation.call(`${root}/log`, { ...identity(second), events: [], checkpoint })).status, 200);
+  const { data: resumed } = await simulation.call("study", identityFields);
+  assert.equal(resumed.id, original.id);
+  assert.equal(resumed.completed, 1);
+  assert.deepEqual(resumed.checkpoint, { ...checkpoint, trialId: second.id, id: original.id });
+
+  const [one, two] = await Promise.all([simulation.call(`${root}/restart`, {}), simulation.call(`${root}/restart`, {})]);
+  const restarted = one.data;
+  assert.equal(one.status, 200);
+  assert.equal(two.data.id, restarted.id);
+  assert.notEqual(restarted.id, original.id);
+  assert.equal(restarted.runNumber, 2);
+  assert.equal(restarted.cycle, 2);
+  assert.equal(restarted.scheduleId, "S01");
+  assert.equal(restarted.completed, 0);
+  assert.deepEqual(restarted.trials, []);
+  assert.equal(restarted.checkpoint, null);
+  assert.deepEqual(restarted.taskContent, original.taskContent);
+  assert.deepEqual(restarted.rounds.map(round => round.sources), original.rounds.map(round => round.sources));
+  assert.notEqual(restarted.rounds[1].id, original.rounds[1].id);
+  assert.equal((await simulation.call("study", identityFields)).data.id, restarted.id);
+
+  const old = (await simulation.call(root)).data;
+  assert.equal(old.archived, true);
+  assert.equal(old.trials[0].recall, "旧场次已归档");
+  assert.equal(old.events[0].id, marker.id);
+  assert.equal((await simulation.call(`${root}/open`, { position: 1 })).status, 409);
+  assert.equal((await simulation.call(`study/${restarted.id}/open`, { position: 0 })).status, 200);
+});
