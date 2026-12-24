@@ -1,7 +1,12 @@
 "use strict";
 
 const studyCheckpointKey = "fieldwork:study:" + location.pathname;
-const formalStepNames = ["情境构建", "问题定义", "概念生成", "类比推理", "突变", "反思", "合成"];
+const formalStageOrder = [0, 1, 2, 3, 5, 4, 6];
+
+function publishedStage(roundNumber, stepIndex) {
+  const index = roundNumber ? formalStageOrder[stepIndex] : stepIndex;
+  return currentText().stages[index];
+}
 
 function studyRequest(path, data) {
   const options = { signal: AbortSignal.timeout(14000) };

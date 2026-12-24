@@ -21,6 +21,8 @@
     "initialRequired": "请先填写初步想法。",
     "finalRequired": "请先填写最终想法。",
     "questionBellHint": "请在思考结束后敲铃",
+    "humanBellHint": "请回答完成后敲铃",
+    "finalBellHint": "请填写完成后敲铃",
     "recallBellHint": "请在口述结束后敲铃",
     "modeC": "请和通过连续推理提供帮助的设计辅助AI一起完成这个任务（对话次数限制为1次）",
     "modeP": "请和通过探索不同可能性提供帮助的设计辅助AI一起完成这个任务（对话次数限制为1次）",

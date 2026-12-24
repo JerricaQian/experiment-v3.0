@@ -1,3 +1,4 @@
+import defaultTaskContent from "../../task-content.json" with { type: "json" };
 import schedule from "../../study-schedule.json" with { type: "json" };
 
 export const steps = ["情境构建", "问题定义", "概念生成", "类比推理", "突变", "反思", "合成"];
@@ -142,12 +143,14 @@ async function sessionView(db, session) {
     db.prepare("SELECT trial_id, data FROM study_events WHERE session_id = ? ORDER BY rowid").bind(session.id).all(),
     db.prepare("SELECT trial_id, data FROM study_checkpoints WHERE session_id = ?").bind(session.id).first()
   ]);
+  const taskContent = JSON.parse(session.copy);
+  taskContent.content.instructions = { ...defaultTaskContent.instructions, ...taskContent.content.instructions };
   const active = trials.filter(row => row.position >= 7 || row.attempt === session.no_ai_attempt);
   return {
     id: session.id, participantId: session.participant, enrollment: session.enrollment, runNumber: session.run_number,
     archived: Boolean(session.archived),
     checkpoint: checkpoint ? { ...JSON.parse(checkpoint.data), trialId: checkpoint.trial_id, id: session.id } : null,
-    ...JSON.parse(session.plan), model: session.model, taskContent: JSON.parse(session.copy),
+    ...JSON.parse(session.plan), model: session.model, taskContent,
     noAiAttempt: session.no_ai_attempt, completed: active.filter(row => row.completed_at).length,
     trials: trials.map(publicTrial), events: events.map(row => ({ ...JSON.parse(row.data), trialId: row.trial_id }))
   };
@@ -237,15 +240,24 @@ function latestSession(db, enrollment) {
     .bind(enrollment).first();
 }
 
-async function restartSession(db, previous, reply) {
+async function publishedStudyCopy(protocol) {
+  const copy = await protocol.latestContent();
+  return { copy, conflicts: auditTaskReferences(copy.content) };
+}
+
+function referenceConflict(conflicts, reply) {
+  return reply({ error: `已发布题面的引用需由主试确认：${conflicts.join("；")}。`, conflicts }, 409);
+}
+
+async function restartSession(db, previous, copy, reply) {
   const id = crypto.randomUUID();
   const nextRun = previous.run_number + 1;
   await db.prepare(`INSERT OR IGNORE INTO study_sessions (id, participant, enrollment, plan, copy, model, created_at, run_number)
-    SELECT ?, participant, enrollment, ?, copy, model, ?, ?
+    SELECT ?, participant, enrollment, ?, ?, model, ?, ?
     FROM study_sessions AS original WHERE original.id = ? AND NOT EXISTS (
       SELECT 1 FROM study_sessions AS newer
       WHERE newer.enrollment = original.enrollment AND newer.run_number > original.run_number
-    )`).bind(id, JSON.stringify(scheduleFor(previous.enrollment, id)), nowText(), nextRun, previous.id).run();
+    )`).bind(id, JSON.stringify(scheduleFor(previous.enrollment, id)), JSON.stringify(copy), nowText(), nextRun, previous.id).run();
   const latest = await latestSession(db, previous.enrollment);
   if (latest.run_number !== nextRun) {
     return reply({ error: "已有更新的实验场次，请返回编号页重新进入。" }, 409);
@@ -299,9 +311,8 @@ export async function studyRoute(request, env, ctx, protocol) {
       return reply(await sessionView(db, existing));
     }
     const sessionId = crypto.randomUUID();
-    const copy = await protocol.latestContent();
-    const conflicts = auditTaskReferences(copy.content);
-    if (conflicts.length) return reply({ error: `已发布题面的引用需由主试确认：${conflicts.join("；")}。`, conflicts }, 409);
+    const { copy, conflicts } = await publishedStudyCopy(protocol);
+    if (conflicts.length) return referenceConflict(conflicts, reply);
     await db.prepare(`INSERT OR IGNORE INTO study_sessions (id, participant, enrollment, plan, copy, model, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .bind(sessionId, participant, enrollment, JSON.stringify(scheduleFor(enrollment, sessionId)),
@@ -318,7 +329,11 @@ export async function studyRoute(request, env, ctx, protocol) {
   if (!session) return reply({ error: "找不到此场次。" }, 404);
   if (!action && request.method === "GET") return reply(await sessionView(db, session));
   if (request.method !== "POST" || !body) return reply({ error: "无效的实验请求。" }, 400);
-  if (action === "restart") return restartSession(db, session, reply);
+  if (action === "restart") {
+    const { copy, conflicts } = await publishedStudyCopy(protocol);
+    if (conflicts.length) return referenceConflict(conflicts, reply);
+    return restartSession(db, session, copy, reply);
+  }
   if (session.archived && action !== "log") return reply({ error: "此场次已归档，请返回编号页进入最新场次。" }, 409);
 
   if (action === "reserve") {

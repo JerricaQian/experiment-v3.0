@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#000000" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Fieldwork - 实验网站v3版本</title>
-    <link rel="stylesheet" href="styles.css?v=effort-1" />
+    <link rel="stylesheet" href="styles.css?v=published-copy-1" />
   </head>
   <body class="site-locked">
     <section class="site-gate" aria-labelledby="siteAccessTitle">
@@ -111,13 +111,13 @@
                   <div class="answer-field is-hidden" id="initialField">
                     <h2 id="initialTitle"></h2>
                     <label class="sr-only" for="initialInput">本题问题</label>
-                    <textarea id="initialInput" rows="3"></textarea>
+                    <textarea id="initialInput" aria-labelledby="initialTitle" rows="3"></textarea>
                   </div>
                   <div class="answer-field is-hidden" id="finalField">
                     <h2 id="finalTitle"></h2>
                     <label class="sr-only" for="finalIdea">最终想法</label>
                     <textarea id="finalIdea" rows="3" aria-describedby="finalBellHint"></textarea>
-                    <p class="task-hint" id="finalBellHint">请填写完成后敲铃</p>
+                    <p class="task-hint" id="finalBellHint"></p>
                   </div>
                   <div class="answer-field oral-recall is-hidden" id="oralRecall">
                     <h2 id="recallTitle"></h2>
@@ -130,9 +130,9 @@
               </div>
               <section class="response-card is-hidden" id="humanThinking" aria-labelledby="humanTitle">
                 <div class="response-copy">
-                  <h2 id="humanTitle">请自行回答刚刚锁定的问题</h2>
+                  <h2 id="humanTitle"></h2>
                   <p class="response-text" id="initialThought"></p>
-                  <p class="task-hint">请回答完成后敲铃</p>
+                  <p class="task-hint" id="humanBellHint"></p>
                 </div>
               </section>
               <section class="response-card is-hidden" id="aiCard" aria-labelledby="aiTitle">
@@ -262,7 +262,7 @@
           <button class="button button-secondary" id="contentSaveDraft" type="button">保存本机草稿</button>
           <button class="button button-primary" id="contentPublish" type="button">发布版本</button>
         </div>
-        <p class="field-hint">发布后，新开始的实验将使用此版本。</p>
+        <p class="field-hint">发布后，新场次和「重新开始」使用此版本，「继续上次进度」沿用原场次版本。</p>
       </fieldset>
       <p class="prompt-settings-status" id="taskContentStatus" role="status"></p>
     </dialog>
@@ -302,10 +302,10 @@
     <script src="questions.js?v=task-content-1"></script>
     <script src="experiment-plan.js?v=cpg-combined-1"></script>
     <script src="site-access.js?v=study-1"></script>
-    <script src="study-client.js?v=effort-1"></script>
-    <script src="app.js?v=effort-1"></script>
+    <script src="study-client.js?v=published-copy-1"></script>
+    <script src="app.js?v=published-copy-1"></script>
     <script src="prompt-settings.js?v=cpg-combined-1"></script>
-    <script src="task-content-editor.js?v=round-intro-1"></script>
+    <script src="task-content-editor.js?v=published-copy-1"></script>
     <script src="voice.js?v=cpg-5"></script>
   </body>
 </html>

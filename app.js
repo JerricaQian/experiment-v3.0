@@ -111,11 +111,9 @@ function renderSteps() {
     const completed = rounds.reduce((sum, round) => sum + round.attempts.at(-1).trials.filter(trial => trial.finished).length, 0);
     return { ...mode, rounds, completed };
   });
-  const stageNames = currentRound().number ? formalStepNames : currentText().stages;
-  const headers = stages.map((stage, index) => {
-    const name = stageNames[index];
-    const shortName = name === stage.name ? stage.shortName : Array.from(name).slice(0, 2).join("");
-    return `<th scope="col"><span class="stage-full">${escapeHtml(name)}</span><span class="stage-short" aria-hidden="true">${escapeHtml(shortName)}</span></th>`;
+  const headers = stages.map((_, index) => {
+    const name = publishedStage(currentRound().number, index);
+    return `<th scope="col" class="stage-heading">${escapeHtml(name)}</th>`;
   }).join("");
   const groups = progress.map(({ id, label, taskCount, rounds, completed }) => {
     const rows = rounds.map(({ index, number, attempts }, rowIndex) => {
@@ -127,7 +125,7 @@ function renderSteps() {
         const current = active && stageIndex === state.stageIndex;
         const source = number && trial.record?.submissionId ? trial.source.toLowerCase() : "solo";
         const sourceLabel = number ? { solo: "分工待揭晓", h: "H 本人回答", a: "A AI 回答" }[source] : "独立思考";
-        const name = number ? formalStepNames[stageIndex] : currentText().stages[stageIndex];
+        const name = publishedStage(number, stageIndex);
         const labelText = escapeHtml(`${name}，${sourceLabel}，${trial.finished ? "已完成" : current ? "当前任务" : "待进行"}`);
         const letter = source === "solo" ? "·" : trial.source;
         return `<td${current ? ' aria-current="step"' : ""} aria-label="${labelText}" title="${labelText}">
@@ -187,7 +185,7 @@ function updateTaskActions() {
   els.sendAi.classList.toggle("is-hidden", answered || failed);
   els.aiInstruction.classList.toggle("is-hidden", !answered);
   const copy = currentText().instructions;
-  els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? "查询 AI 请求状态" : copy.sendAi;
+  els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? copy.retryAi : copy.sendAi;
   els.aiFootnote.textContent = trial.aiError;
 }
 
@@ -257,7 +255,7 @@ function renderTask() {
   els.condition.textContent = round.number
     ? `${state.study.scheduleId} · 第 ${round.number} / 6 轮 · 题号 ${(round.number - 1) * 7 + state.stageIndex + 1}`
     : "独立阶段 · No AI";
-  els.stageTitle.textContent = question.stageTitle;
+  els.stageTitle.textContent = publishedStage(round.number, state.stageIndex);
   els.taskPrompt.textContent = question.prompt;
   els.taskCase.textContent = question.caseText;
   els.taskCase.classList.toggle("is-hidden", !question.caseText);
@@ -265,7 +263,7 @@ function renderTask() {
   els.questionBellHint.textContent = copy.questionBellHint;
   els.modeQuestionHint.textContent = plainIntro(modeHint);
   els.modeQuestionHint.classList.toggle("is-hidden", !modeHint);
-  els.recallBellHint.textContent = finalPage ? "请口述完成后敲铃" : copy.recallBellHint;
+  els.recallBellHint.textContent = copy.recallBellHint;
   if (introPage) renderIntro(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeHint || copy.noAiIntro);
   els.roundIntro.classList.toggle("is-hidden", !introPage);
   const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
@@ -364,7 +362,7 @@ async function advanceTask() {
   }
   const phase = state.phase;
   if (phase === "initial" && !trial.initial.trim()) {
-    toast("请先填写本题希望得到回答的问题。");
+    toast(currentText().instructions.initialRequired);
     els.initialInput.focus();
     return;
   }
@@ -507,11 +505,11 @@ async function enterStudy(data, checkpoint) {
   els.taskContentButton.classList.add("is-hidden");
   $("#headerExport").disabled = !state.anchors.length;
   state.hasUnexportedRecords = Boolean(state.anchors.length);
-  for (const id of ["aiTitle", "aiInstruction", "recallTitle"]) {
-    document.getElementById(id).textContent = currentText().instructions[id];
+  const copy = currentText().instructions;
+  for (const id of ["initialTitle", "humanTitle", "aiTitle", "aiInstruction", "finalTitle", "recallTitle",
+    "humanBellHint", "finalBellHint"]) {
+    document.getElementById(id).textContent = copy[id];
   }
-  $("#initialTitle").textContent = "填写本题希望得到回答的问题";
-  $("#finalTitle").textContent = currentText().instructions.finalTitle.split("请口述刚刚的想法生成的过程")[0].trim() || "填写最终想法";
 
   if (completed) {
     completeExperiment();
@@ -530,7 +528,7 @@ async function enterStudy(data, checkpoint) {
 }
 
 function askStudyReentry(data) {
-  $("#reentryProgress").textContent = `实验编号 ${data.participantId}，入组序号 ${data.enrollment}。上次已归档 ${data.completed} / 49 项。`;
+  $("#reentryProgress").textContent = `实验编号 ${data.participantId}，入组序号 ${data.enrollment}。上次已归档 ${data.completed} / 49 项。继续上次进度将沿用本场文案 v${data.taskContent.version}，重新开始将使用最新发布版。`;
   els.reentryDialog.returnValue = "cancel";
   return new Promise(resolve => {
     els.reentryDialog.addEventListener("close", () => resolve(els.reentryDialog.returnValue), { once: true });
@@ -646,7 +644,7 @@ function exportData() {
         const status = attemptIndex < round.attempts.length - 1 ? "换题前记录" : trial.finished ? "已完成" : "未完成";
         lines.push("", "========================================",
           round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material} · ${round.id}` : `No AI · ${questionSet.id} · 尝试 ${attemptIndex + 1}`,
-          `${round.number ? `题号 ${(round.number - 1) * 7 + record.step} · ` : ""}${record.task.name} · ${round.number ? trial.source : "独立思考"}（${status}）`,
+          `${round.number ? `题号 ${(round.number - 1) * 7 + record.step} · ` : ""}${record.task.stageTitle ?? record.task.name} · ${round.number ? trial.source : "独立思考"}（${status}）`,
           `步号：${record.step} · 试次：${record.id}`, `题干：${record.task.prompt}`);
         if (record.task.caseText) lines.push(`案例：\n${record.task.caseText}`);
         if (record.materials.length) lines.push("【本步锁定素材】", ...record.materials.map(item =>

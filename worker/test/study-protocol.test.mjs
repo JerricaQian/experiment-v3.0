@@ -298,6 +298,13 @@ test("re-entering resumes the latest run while restarting preserves the old reco
   assert.equal(resumed.completed, 1);
   assert.deepEqual(resumed.checkpoint, { ...checkpoint, trialId: second.id, id: original.id });
 
+  const nextCopy = structuredClone(original.taskContent.content);
+  nextCopy.stages[2] = "新的阶段名称";
+  nextCopy.instructions.humanTitle = "新的本人回答提示";
+  const release = await simulation.call("task-content/publish", { baseVersion: original.taskContent.version, content: nextCopy });
+  assert.equal(release.status, 201);
+  assert.deepEqual((await simulation.call(root)).data.taskContent, original.taskContent);
+
   const [one, two] = await Promise.all([simulation.call(`${root}/restart`, {}), simulation.call(`${root}/restart`, {})]);
   const restarted = one.data;
   assert.equal(one.status, 200);
@@ -309,7 +316,7 @@ test("re-entering resumes the latest run while restarting preserves the old reco
   assert.equal(restarted.completed, 0);
   assert.deepEqual(restarted.trials, []);
   assert.equal(restarted.checkpoint, null);
-  assert.deepEqual(restarted.taskContent, original.taskContent);
+  assert.deepEqual(restarted.taskContent, release.data);
   assert.deepEqual(restarted.rounds.map(round => round.sources), original.rounds.map(round => round.sources));
   assert.notEqual(restarted.rounds[1].id, original.rounds[1].id);
   assert.equal((await simulation.call("study", identityFields)).data.id, restarted.id);

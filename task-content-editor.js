@@ -14,7 +14,7 @@
   const caseField = $("#contentCaseField");
   const stageNames = $("#contentStageNames");
   const instructionNames = {
-    initialTitle: "初步想法页标题",
+    initialTitle: "提问页引导语",
     humanTitle: "H 试次继续思考提示",
     aiTitle: "AI 回复页标题",
     aiInstruction: "A 试次继续思考提示",
@@ -23,9 +23,11 @@
     sendAi: "生成 AI 回复按钮",
     retryAi: "重试 AI 回复按钮",
     waitingAi: "等待 AI 回复时的提示",
-    initialRequired: "初步想法留空时的提示",
+    initialRequired: "提问留空时的提示",
     finalRequired: "最终想法留空时的提示",
     questionBellHint: "题目页敲铃提醒",
+    humanBellHint: "H 回答页敲铃提醒",
+    finalBellHint: "最终想法敲铃提醒",
     recallBellHint: "口述页敲铃提醒",
     noAiIntro: "No AI 阶段介绍",
     cpgIntro: "CPG 阶段介绍",
@@ -37,6 +39,7 @@
   let release;
   let content;
   let controller;
+  let editingDraft = false;
   for (const { id, mode } of questionSets) {
     sets.add(new Option(`${id} · ${mode ? modeLabel(mode) : "备选题"}`, id));
   }
@@ -66,7 +69,7 @@
     for (const field of $("#contentInstructions").querySelectorAll("textarea")) {
       field.value = content.instructions[field.name];
     }
-    $("#taskContentVersion").textContent = `已发布 v${release.version}`;
+    $("#taskContentVersion").textContent = `已发布 v${release.version}${editingDraft ? " · 正在编辑本机草稿" : ""}`;
     showQuestion();
   }
 
@@ -76,7 +79,7 @@
     return label;
   }
 
-  for (const [index, stage] of stages.entries()) {
+  for (const index of stages.keys()) {
     const input = document.createElement("input");
     input.type = "text";
     input.maxLength = 48;
@@ -84,7 +87,9 @@
       content.stages[index] = input.value;
       stageSelect.options[index].text = input.value;
     });
-    stageNames.append(field(stage.name, input));
+    const formalStep = formalStageOrder.indexOf(index) + 1;
+    const label = formalStep === index + 1 ? `第 ${formalStep} 步` : `No AI 第 ${index + 1} 步 · CPG 第 ${formalStep} 步`;
+    stageNames.append(field(label, input));
   }
   for (const [key, label] of Object.entries(instructionNames)) {
     const input = document.createElement("textarea");
@@ -100,9 +105,11 @@
   }
 
   function readDraft() {
+    editingDraft = false;
     try {
       const stored = JSON.parse(localStorage.getItem(draftKey(release.version)));
       if (stored?.questions && stored.instructions && Array.isArray(stored.stages)) {
+        editingDraft = true;
         return { ...stored, instructions: { ...release.content.instructions, ...stored.instructions } };
       }
     } catch { /* Local storage may be disabled. */ }
@@ -173,6 +180,7 @@
       if (session.signal.aborted) return;
       try { localStorage.removeItem(draftKey(release.version)); } catch { /* Publishing does not depend on storage. */ }
       release = published;
+      editingDraft = false;
       content = structuredClone(release.content);
       fillFields();
       status.textContent = `已发布 v${release.version}，新实验将使用此版本。`;
