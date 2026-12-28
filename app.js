@@ -90,13 +90,65 @@ function toast(message) {
   toast.timeout = window.setTimeout(() => els.toast.classList.remove("show"), 2600);
 }
 
-function logAnchor(type) {
+function logAnchor(type, timestamp = beijingTimestamp()) {
   if (state.anchors.length) state.hasUnexportedRecords = true;
   state.anchors.push({
-    id: crypto.randomUUID(), trialId: currentTrial().record.id, type, phase: state.phase, timestamp: beijingTimestamp()
+    id: crypto.randomUUID(), trialId: currentTrial().record.id, type, phase: state.phase, timestamp
   });
   $("#headerExport").disabled = false;
   rememberStudy();
+}
+
+let responseObserver;
+
+function observeResponseDisplay() {
+  responseObserver?.disconnect();
+  responseObserver = null;
+  const phase = state.phase;
+  if ((phase !== "human-reflection" && phase !== "ai-response") ||
+      document.visibilityState !== "visible" || els.helpDialog.open || els.exitDialog.open ||
+      document.body.classList.contains("site-locked")) return;
+
+  const trial = currentTrial();
+  if (trial.finished || !trial.record.submissionId) return;
+  const seen = new Set(eventsForTrial(trial).map(event => event.type));
+  const targets = new Map();
+  if (!seen.has("answer_source_revealed")) targets.set(els.responseTitle, "answer_source_revealed");
+  // The empty AI reply is display:none. It becomes observable when the reply is rendered.
+  if (phase === "ai-response" && !seen.has("ai_reply_displayed")) {
+    targets.set(els.responseText, "ai_reply_displayed");
+  }
+  if (!targets.size) return;
+
+  const observer = new IntersectionObserver(entries => {
+    if (responseObserver !== observer || state.phase !== phase || currentTrial() !== trial ||
+        document.visibilityState !== "visible" || els.helpDialog.open || els.exitDialog.open) return;
+    let recorded = false;
+    for (const entry of entries) {
+      const type = targets.get(entry.target);
+      if (!type || !entry.isIntersecting || entry.intersectionRect.width <= 0 ||
+          entry.intersectionRect.height <= 0 || !entry.target.textContent.trim()) continue;
+      if (type === "ai_reply_displayed" && !trial.aiReply) continue;
+      // Use the rendering sample time, even if callback delivery was delayed.
+      logAnchor(type, beijingTimestamp(Math.round(performance.timeOrigin + entry.time)));
+      targets.delete(entry.target);
+      observer.unobserve(entry.target);
+      recorded = true;
+    }
+    if (recorded) {
+      void saveEvents(trial).catch(() => { /* The checkpoint and archive keep the same event IDs. */ });
+    }
+  }, { threshold: [0, 0.001] });
+  responseObserver = observer;
+  for (const target of targets.keys()) observer.observe(target);
+}
+
+function displayLabel(type, trial) {
+  if (type === "answer_source_revealed") {
+    return trial.source === "H" ? "回答来源揭露 · H · 本人回答" : "回答来源揭露 · A · AI 回答";
+  }
+  if (type === "ai_reply_displayed") return "AI 回复正文显示 · A";
+  return "";
 }
 
 function escapeHtml(value) {
@@ -334,6 +386,7 @@ function renderTask() {
   renderTimer();
   renderSteps();
   updateTaskActions();
+  observeResponseDisplay();
 }
 
 function focusTask(phase) {
@@ -633,6 +686,8 @@ function resumeAfterUnlock() {
 
 function resetToHome() {
   stopTimer();
+  responseObserver?.disconnect();
+  responseObserver = null;
   state = emptySession();
   document.body.classList.remove("is-experiment");
   setPointerHidden(false);
@@ -697,7 +752,10 @@ function exportData() {
         if (record.materials.length) lines.push("【本步锁定素材】", ...record.materials.map(item =>
           `第 ${item.step} 步 ${item.activity} · ${item.fieldName}：${item.text}`));
         lines.push("【时间锚点】");
-        for (const event of eventsForTrial(trial)) lines.push(`${event.timestamp}  ${event.type} · ${event.phase} · ${event.id}`);
+        for (const event of eventsForTrial(trial)) {
+          const label = displayLabel(event.type, trial);
+          lines.push(`${event.timestamp}  ${label ? label + " · " : ""}${event.type} · ${event.phase} · ${event.id}`);
+        }
         if (round.number) {
           lines.push("", `提交标识：${record.submissionId ?? ""}`, "【锁定问题】", trial.initial);
           lines.push("【Pre · 初步构思口述】", trial.preRecall, `Pre：${trial.effort.pre ?? "未记录"}`);
@@ -740,6 +798,10 @@ function completeExperiment() {
   rememberStudy();
 }
 
+document.addEventListener("visibilitychange", observeResponseDisplay);
+window.addEventListener("pageshow", observeResponseDisplay);
+els.helpDialog.addEventListener("close", observeResponseDisplay);
+els.exitDialog.addEventListener("close", observeResponseDisplay);
 document.addEventListener("fieldwork:unlocked", resumeAfterUnlock);
 if (!document.body.classList.contains("site-locked")) resumeAfterUnlock();
 els.form.addEventListener("submit", startExperiment);

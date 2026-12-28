@@ -112,6 +112,10 @@ export async function prepareStudySchema(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS study_human_answers (
     trial_id TEXT PRIMARY KEY REFERENCES study_trials(id), answer TEXT NOT NULL, answered_at TEXT NOT NULL
   )`).run();
+  // A second browser can submit the same exposure with a different UUID.
+  await db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS study_first_display
+    ON study_events (trial_id, json_extract(data, '$.type'))
+    WHERE json_extract(data, '$.type') IN ('answer_source_revealed', 'ai_reply_displayed')`).run();
   preparedStudyDatabases.add(db);
 }
 

@@ -217,6 +217,18 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
       assert.equal((await simulation.call(`${root}/ai`, identity(trial))).status, 409);
     }
     const mark = { id: crypto.randomUUID(), type: "bell_pressed", phase: "recall", timestamp: "2026-12-24T11:50:00.000+08:00" };
+    if (formal) {
+      const phase = trial.source === "A" ? "ai-response" : "human-reflection";
+      const types = ["answer_source_revealed"];
+      if (trial.source === "A") types.push("ai_reply_displayed");
+      const first = types.map(type => ({ ...mark, id: crypto.randomUUID(), type, phase }));
+      const replay = first.map(event => ({ ...event, id: crypto.randomUUID(), timestamp: "2026-12-24T12:30:00.000+08:00" }));
+      assert.equal((await simulation.call(`${root}/log`, { ...identity(trial), events: first })).status, 200);
+      assert.equal((await simulation.call(`${root}/log`, { ...identity(trial), events: replay })).status, 200);
+      const resumed = (await simulation.call(root)).data;
+      assert.deepEqual(resumed.events.filter(event => event.trialId === trial.id),
+        first.map(event => ({ ...event, trialId: trial.id })));
+    }
     const ratePartner = formal && step === 6 && trial.source === "A";
     assert.equal(trial.requiresSatisfaction, ratePartner);
     const effort = formal ? { post: 9 } : { noAi: 5 };
@@ -265,7 +277,9 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
   assert.equal(final.trials.flatMap(row => Object.values(row.effort)).length, 94);
   const rated = final.trials.filter(row => row.effort.satisfaction != null);
   assert.deepEqual(rated.map(row => session.rounds[Math.floor(row.position / 7)].mode).sort(), ["C", "G", "P"]);
-  assert.equal(final.events.length, 49);
+  assert.equal(final.events.filter(event => event.type === "bell_pressed").length, 49);
+  assert.equal(final.events.filter(event => event.type === "answer_source_revealed").length, 42);
+  assert.equal(final.events.filter(event => event.type === "ai_reply_displayed").length, 21);
   assert.equal(simulation.requests.length, 21);
   assert.deepEqual(callsByMode, { C: 7, P: 7, G: 7 });
   assert.equal((await simulation.call(`${root}/open`, { position: 49 })).status, 400);

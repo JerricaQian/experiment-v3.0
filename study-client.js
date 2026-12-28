@@ -70,6 +70,14 @@ function rememberStudy(active = true) {
   try { sessionStorage.setItem(studyCheckpointKey, JSON.stringify(captureStudyCheckpoint(active))); } catch { /* The server retains submitted records. */ }
 }
 
+// A cached checkpoint can carry another tab's event ID for the same exposure.
+function studyEventKey(event) {
+  if (event.type === "answer_source_revealed" || event.type === "ai_reply_displayed") {
+    return `${event.trialId}:${event.type}`;
+  }
+  return event.id;
+}
+
 function eventsForTrial(trial) {
   return state.anchors.filter(event => event.trialId === trial.record.id);
 }
@@ -98,9 +106,12 @@ function restoreStudyRecords(data, checkpoint) {
     const round = state.rounds[Math.floor(record.position / stages.length)];
     updateTrial(round.attempts[record.attempt].trials[record.step - 1], record);
   }
-  const events = new Map(data.events.map(event => [event.id, event]));
+  const events = new Map(data.events.map(event => [studyEventKey(event), event]));
   if (checkpoint?.id === data.id) {
-    for (const event of checkpoint.events ?? []) events.set(event.id, event);
+    for (const event of checkpoint.events ?? []) {
+      const key = studyEventKey(event);
+      if (!events.has(key)) events.set(key, event);
+    }
   }
   state.anchors = [...events.values()];
 }
