@@ -17,8 +17,9 @@ test("the T01–T09 question bank preserves the stage names and inline analogy c
   assert.equal(sets.length, caseNames.length);
   sets.forEach((set, index) => {
     assert.equal(set.length, 7);
-    assert.equal(set[4].name, "反思");
-    assert.ok(set.every(({ prompt }) => /^(题目|问题)：/.test(prompt)));
+    assert.deepEqual(set.map(item => item.name), ["请根据题目构想场景", "定义设计问题", "构想一个设计方案", "基于案例，补充新的想法", "反思想法可行性", "重构你的想法", "将其他内容合成进想法中"]);
+    assert.ok(set[0].prompt.includes("、"));
+    assert.ok(set.slice(1).every(({ prompt }) => prompt.startsWith("请")));
     assert.ok(set[3].caseText.includes(caseNames[index]));
     assert.ok(set[3].caseText.includes("\n"));
     assert.ok(set[3].prompt.endsWith("创造一个新的想法。"));

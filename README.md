@@ -26,6 +26,8 @@ TXT 在每个正式试次的「时间锚点」下记录以下北京时间（UTC+
 
 ## 发布
 
+仓库的 [task-content.json](task-content.json) 与线上题目与引导语 **V15** 一致（发布于 2026-12-28 12:52:43 北京时间）。线上新场次读取 D1 最新发布版，继续上次进度沿用该场次锁定的版本。
+
 - GitHub Pages 从本仓库的 `main` 分支发布前端，Cloudflare Worker 提供 API。旧 Worker 首页跳转到 GitHub Pages。
 - 实验网站v3版本的 Worker 为 `design-cognition-experiment-v3`，使用独立的 D1 数据库 `design-cognition-prompts-v3`。
 - Cloudflare Builds 使用 `JerricaQian/experiment-v3.0` 的 `main` 分支。根目录为仓库根目录，部署命令为 `npx wrangler@4 deploy`。
