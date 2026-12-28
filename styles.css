@@ -274,7 +274,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 #contentFields :is(input, textarea) { font-weight: 400; margin-top: 6px; }
 #contentFields :read-only:is(input, textarea) { background: var(--soft); }
 #contentCopy .content-selects { grid-template-columns: 1fr; }
-#contentInstructions .intro-preview { padding: 14px; background: var(--soft); white-space: pre-wrap; }
+#contentInstructions .copy-format { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+#contentFields .copy-format .field-hint { font-size: 15px; margin: 0; }
+#contentInstructions .intro-preview.task-hint { white-space: pre-line; }
+:is(.task-hint, .intro-preview, .round-intro) strong { font-weight: 700; }
+#contentInstructions .intro-preview { margin-block: 12px 16px; padding: 14px; background: var(--soft); white-space: pre-wrap; }
 #taskContentStatus:not(:empty) { position: sticky; bottom: 0; padding: 8px; background: var(--soft); }
 @media (max-width: 600px) {
   #contentFields :is(.content-selects, .content-name-fields) { grid-template-columns: 1fr; }

@@ -344,12 +344,12 @@ function renderTask() {
   els.taskCase.textContent = question.caseText;
   els.taskCase.classList.toggle("is-hidden", !question.caseText);
   els.promptBox.classList.toggle("case-prompt", Boolean(question.caseText));
-  els.questionBellHint.textContent = copy.questionBellHint;
-  els.modeQuestionHint.textContent = plainIntro(questionHint);
+  renderEmphasis(els.questionBellHint, copy.questionBellHint);
+  renderEmphasis(els.modeQuestionHint, questionHint);
   els.modeQuestionHint.classList.toggle("is-hidden", !questionHint);
   els.recallBellHint.textContent = copy.recallBellHint;
   $("#recallTitle").textContent = finalPage || prePage ? copy.cpgRecallTitle : copy.recallTitle;
-  if (introPage) renderIntro(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeIntro || copy.noAiIntro);
+  if (introPage) renderEmphasis(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeIntro || copy.noAiIntro);
   els.roundIntro.classList.toggle("is-hidden", !introPage);
   const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
     initial: "initialTitle", "human-reflection": "responseTitle",

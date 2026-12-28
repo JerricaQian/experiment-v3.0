@@ -90,15 +90,30 @@
       input.value = (comparing ? release.content : content).instructions[key];
       input.addEventListener("input", () => { content.instructions[key] = input.value; });
       instructions.append(field(label, input));
-      if (activePage === "intros") {
+      if (activePage === "intros" || activePage === "hints") {
         const preview = document.createElement("div");
         preview.className = "intro-preview";
-        const hint = document.createElement("p");
-        hint.className = "field-hint";
-        hint.textContent = "用 **文字** 加粗。也可在「提示词设置」编辑同一篇介绍。";
-        input.addEventListener("input", () => renderIntro(preview, input.value));
-        renderIntro(preview, input.value);
-        instructions.append(hint, preview);
+        preview.setAttribute("aria-label", label + "预览");
+        if (activePage === "hints") preview.classList.add("task-hint");
+        if (!comparing) {
+          const bar = document.createElement("div");
+          bar.className = "copy-format";
+          const bold = document.createElement("button");
+          bold.type = "button";
+          bold.className = "button button-secondary";
+          bold.textContent = "加粗／取消加粗";
+          bold.addEventListener("click", () => toggleEmphasis(input, status));
+          const hint = document.createElement("span");
+          hint.className = "field-hint";
+          hint.textContent = activePage === "hints"
+            ? "选中上方文字后点击加粗，或用 **文字** 标记。下方为预览。"
+            : "用 **文字** 加粗。也可在「提示词设置」编辑同一篇介绍。";
+          bar.append(bold, hint);
+          instructions.append(bar);
+        }
+        input.addEventListener("input", () => renderEmphasis(preview, input.value));
+        renderEmphasis(preview, input.value);
+        instructions.append(preview);
       }
     }
     setReadOnly();

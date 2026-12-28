@@ -71,41 +71,12 @@
 
   function showIntro() {
     introText.value = introDraft.instructions[introMode.value];
-    renderIntro(introPreview, introText.value);
+    renderEmphasis(introPreview, introText.value);
   }
 
   function updateIntro() {
     introDraft.instructions[introMode.value] = introText.value;
-    renderIntro(introPreview, introText.value);
-  }
-
-  function toggleIntroBold() {
-    const start = introText.selectionStart;
-    const end = introText.selectionEnd;
-    if (start === end) {
-      introText.focus();
-      status.textContent = "请先选中要加粗的文字。";
-      return;
-    }
-
-    const selected = introText.value.slice(start, end);
-    const marker = "**";
-    const wrapped = start >= marker.length &&
-      introText.value.slice(start - marker.length, start) === marker &&
-      introText.value.slice(end, end + marker.length) === marker;
-    if (wrapped) {
-      introText.setRangeText(selected, start - marker.length, end + marker.length, "select");
-    } else {
-      if (introText.value.length + 2 * marker.length > introText.maxLength) {
-        status.textContent = "介绍文字已达长度上限。请缩短后再加粗。";
-        return;
-      }
-      introText.setRangeText(marker + selected + marker, start, end, "end");
-      introText.setSelectionRange(start + marker.length, end + marker.length);
-    }
-    status.textContent = "";
-    introText.focus();
-    updateIntro();
+    renderEmphasis(introPreview, introText.value);
   }
 
   async function runEditorAction(progress, action) {
@@ -166,7 +137,7 @@
   testStage.addEventListener("change", showSampleTask);
   introMode.addEventListener("change", showIntro);
   introText.addEventListener("input", updateIntro);
-  $("#introBold").addEventListener("click", toggleIntroBold);
+  $("#introBold").addEventListener("click", () => toggleEmphasis(introText, status));
   $("#introPublish").addEventListener("click", () => runEditorAction("正在发布模式介绍…", async session => {
     const published = await requestExperimentApi("task-content/publish", {
       signal: session.signal, method: "POST", headers: { "Content-Type": "application/json" },
