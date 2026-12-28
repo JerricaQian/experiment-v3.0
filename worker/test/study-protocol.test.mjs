@@ -286,11 +286,9 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
   console.log("S01：49 项归档；No AI 0 次；C/P/G 各 7 次，模型合计 21 次；重复打标只存一笔。");
 });
 
-test("AI failures retain the locked submission and do not retry or fall back to H", async t => {
-  const simulation = fixture(() => Response.json({ error: "simulated" }, { status: 502 }));
-  t.mock.method(globalThis, "fetch", simulation.mock);
+async function openLockedAiTrial(simulation, participantId) {
   await simulation.authenticate();
-  const session = (await simulation.call("study", { participantId: "MOCK-FAIL", enrollment: 1 })).data;
+  const session = (await simulation.call("study", { participantId, enrollment: 1 })).data;
   const root = `study/${session.id}`;
   for (let position = 0; position < 7; position++) {
     const trial = (await simulation.call(`${root}/open`, { position })).data;
@@ -298,6 +296,15 @@ test("AI failures retain the locked submission and do not retry or fall back to 
   }
   const current = (await simulation.call(`${root}/open`, { position: 7 })).data;
   const locked = (await simulation.call(`${root}/question`, { ...identity(current), pre: 7, preRecall: "", question: "  保留原始问题  " })).data;
+  return { root, locked };
+}
+
+test("only an explicit retry can recover a failed A trial with the same locked question", async t => {
+  const simulation = fixture(attempt => attempt === 1
+    ? Response.json({ error: "simulated" }, { status: 403 })
+    : Response.json({ choices: [{ message: { content: "模拟重试回答" } }] }));
+  t.mock.method(globalThis, "fetch", simulation.mock);
+  const { root, locked } = await openLockedAiTrial(simulation, "MOCK-FAIL");
   await simulation.call(`${root}/ai`, identity(locked));
   await Promise.all(simulation.jobs);
   const recovery = (await simulation.call(`${root}/ai`, identity(locked))).data;
@@ -307,11 +314,38 @@ test("AI failures retain the locked submission and do not retry or fall back to 
   assert.equal(simulation.requests.length, 1);
   assert.equal((await simulation.call(`${root}/open`, { position: 8 })).status, 409);
 
+  assert.match(recovery.aiError, /HTTP 403/);
+  const retry = { ...identity(locked), retryOf: recovery.aiAt };
+  assert.ok(retry.retryOf);
+  await Promise.all([simulation.call(`${root}/ai`, retry), simulation.call(`${root}/ai`, retry)]);
+  await Promise.all(simulation.jobs);
+  const result = (await simulation.call(`${root}/status`, identity(locked))).data;
+  assert.equal(result.aiStatus, "answered");
+  assert.equal(result.aiReply, "模拟重试回答");
+  assert.equal(result.aiError, null);
+  assert.equal(result.submissionId, locked.submissionId);
+  assert.equal((await simulation.call(`${root}/ai`, retry)).data.aiReply, result.aiReply);
+  assert.equal(simulation.requests.length, 2);
+  assert.deepEqual(simulation.requests[1], simulation.requests[0]);
+});
+
+test("an interrupted request must be retried against the latest failure", async t => {
+  const simulation = fixture(() => Response.json({ error: "simulated" }, { status: 502 }));
+  t.mock.method(globalThis, "fetch", simulation.mock);
+  const { root, locked } = await openLockedAiTrial(simulation, "MOCK-TIMEOUT");
   simulation.storage.prepare("UPDATE study_trials SET ai_status = 'running', ai_started = ? WHERE id = ?")
     .run(Date.now() - 91000, locked.id);
   const timedOut = await simulation.call(`${root}/status`, identity(locked));
   assert.equal(timedOut.data.aiStatus, "failed");
   assert.match(timedOut.data.aiError, /请求中断/);
+  assert.equal(simulation.requests.length, 0);
+  const retry = { ...identity(locked), retryOf: timedOut.data.aiAt };
+  await new Promise(resolve => setTimeout(resolve, 5));
+  await simulation.call(`${root}/ai`, retry);
+  await Promise.all(simulation.jobs);
+  const stale = (await simulation.call(`${root}/ai`, retry)).data;
+  assert.equal(stale.aiStatus, "failed");
+  assert.match(stale.aiError, /HTTP 502/);
   assert.equal(simulation.requests.length, 1);
 });
 

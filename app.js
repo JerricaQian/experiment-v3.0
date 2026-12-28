@@ -237,15 +237,16 @@ function updateTaskActions() {
   const reflection = state.phase === "human-reflection";
   const answered = Boolean(trial.aiReply);
   const failed = trial.record.aiStatus === "failed";
-  els.sendAi.disabled = reflection || trial.pending || answered || failed;
-  els.sendAi.classList.toggle("is-hidden", answered || failed);
+  els.sendAi.disabled = reflection || trial.pending || answered;
+  els.sendAi.classList.toggle("is-hidden", answered);
   els.aiActions.classList.toggle("is-hidden", reflection);
   for (const hint of [els.aiInstruction, els.responseBellHint]) {
     hint.classList.toggle("is-hidden", !reflection && !answered);
   }
   const copy = currentText().instructions;
-  els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? copy.retryAi : copy.sendAi;
-  els.aiFootnote.textContent = trial.aiError;
+  els.sendAi.textContent = trial.pending ? copy.waitingAi : trial.recovering ? copy.retryAi :
+    failed ? "重新请求" : copy.sendAi;
+  els.aiFootnote.textContent = trial.aiError.replace("，请主试处理。", "。");
 }
 
 function satisfactionQuestion(mode) {
@@ -529,28 +530,34 @@ async function repeatRound() {
 
 async function sendAiMessage(recover = false) {
   const trial = currentTrial();
-  if (state.phase !== "ai-response" || !trial.record.submissionId || trial.pending || trial.aiReply ||
-      trial.record.aiStatus === "failed") return;
+  if (state.phase !== "ai-response" || !trial.record.submissionId || trial.pending || trial.aiReply) return;
   const session = state;
   trial.pending = true;
   trial.aiError = "";
   stopTimer();
   const statusOnly = recover || trial.recovering || trial.record.aiStatus === "running";
-  if (!statusOnly && !eventsForTrial(trial).some(event => event.type === "ai_requested")) logAnchor("ai_requested");
+  const request = trialData(trial);
+  if (!statusOnly && trial.record.aiStatus === "failed") {
+    request.retryOf = trial.record.aiAt;
+    logAnchor("ai_retry_requested");
+  } else if (!statusOnly && !eventsForTrial(trial).some(event => event.type === "ai_requested")) {
+    logAnchor("ai_requested");
+  }
   rememberStudy();
   updateTaskActions();
   try {
-    let record = await studyAction(statusOnly ? "status" : "ai", trialData(trial));
+    let record = await studyAction(statusOnly ? "status" : "ai", request);
     while (record.aiStatus === "running" && state === session && currentTrial() === trial) {
       await new Promise(resolve => window.setTimeout(resolve, 1200));
       if (state !== session || currentTrial() !== trial) return;
       record = await studyAction("status", trialData(trial));
     }
     if (state !== session || currentTrial() !== trial) return;
+    const previous = trial.record;
     updateTrial(trial, record);
     trial.recovering = false;
-    const eventType = record.aiStatus === "answered" ? "ai_answered" : record.aiStatus === "failed" ? "ai_failed" : "";
-    if (eventType && !eventsForTrial(trial).some(event => event.type === eventType)) logAnchor(eventType);
+    if (record.aiStatus === "answered" && previous.aiStatus !== "answered") logAnchor("ai_answered");
+    if (record.aiStatus === "failed" && record.aiAt !== previous.aiAt) logAnchor("ai_failed");
   } catch {
     if (state !== session || currentTrial() !== trial) return;
     trial.recovering = true;

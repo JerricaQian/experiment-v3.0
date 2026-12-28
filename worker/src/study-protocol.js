@@ -237,8 +237,9 @@ async function openTrial(db, session, position) {
 
 async function updateAi(db, row, status, answer, error) {
   await db.prepare(`UPDATE study_trials SET ai_status = ?, ai_reply = ?, ai_error = ?, ai_at = ?
-    WHERE id = ? AND session_id = ? AND round_id = ? AND step = ? AND submission_id = ? AND ai_status = 'running'`)
-    .bind(status, answer, error, nowText(), row.id, row.session_id, row.round_id, row.step, row.submission_id).run();
+    WHERE id = ? AND session_id = ? AND round_id = ? AND step = ? AND submission_id = ? AND ai_status = 'running'
+      AND ai_started = ?`)
+    .bind(status, answer, error, nowText(), row.id, row.session_id, row.round_id, row.step, row.submission_id, row.ai_started).run();
 }
 
 async function runModel(env, session, trial, round, protocol) {
@@ -264,7 +265,7 @@ async function runModel(env, session, trial, round, protocol) {
   } catch (error) {
     const message = error.name === "TimeoutError" ? "AI 请求超时。" :
       (/^AI /.test(error.message) ? error.message : "AI 请求或保存失败。");
-    await updateAi(env.PROMPTS_DB, trial, "failed", null, `${message} 问题和分工已保留，请主试处理。`);
+    await updateAi(env.PROMPTS_DB, trial, "failed", null, `${message} 问题和分工已保留。`);
   }
 }
 
@@ -503,17 +504,24 @@ export async function studyRoute(request, env, ctx, protocol) {
     return reply({ error: "AI 仅可处理本题已锁定的问题。" }, 409);
   }
   if (trial.ai_status === "running" && Date.now() - trial.ai_started > 90000) {
-    await updateAi(db, trial, "failed", null, "AI 请求中断。问题和分工已保留，请主试处理。");
+    await updateAi(db, trial, "failed", null, "AI 请求中断。问题和分工已保留。");
     return reply(publicTrial(await getTrial()));
   }
-  if (action === "status" || trial.ai_status !== "unused") return reply(publicTrial(trial));
+  if (action === "status") return reply(publicTrial(trial));
   if (action !== "ai") return reply({ error: "无效的实验操作。" }, 404);
-  const claimed = await db.prepare(`UPDATE study_trials SET ai_status = 'running', ai_started = ?
-    WHERE id = ? AND submission_id = ? AND ai_status = 'unused' RETURNING *`)
-    .bind(Date.now(), trial.id, submissionId).first();
+
+  // A retry must identify the exact failure seen by the participant. Replayed
+  // requests and other tabs can only read back a later attempt or its answer.
+  const canStart = trial.ai_status === "unused" && body.retryOf === undefined;
+  const canRetry = trial.ai_status === "failed" && trial.ai_at && body.retryOf === trial.ai_at;
+  if (!canStart && !canRetry) return reply(publicTrial(trial));
+  const claimed = await db.prepare(`UPDATE study_trials SET ai_status = 'running', ai_started = ?,
+      ai_error = NULL, ai_at = NULL
+    WHERE id = ? AND submission_id = ? AND ai_status = ? AND ai_at IS ? RETURNING *`)
+    .bind(Date.now(), trial.id, submissionId, trial.ai_status, trial.ai_at).first();
   if (!claimed) return reply(publicTrial(await getTrial()));
   if (!env.OPENAI_API_KEY?.trim()) {
-    await updateAi(db, claimed, "failed", null, "AI 服务尚未配置，问题和分工已保留，请主试处理。");
+    await updateAi(db, claimed, "failed", null, "AI 服务尚未配置，问题和分工已保留。");
     return reply(publicTrial(await getTrial()));
   }
   const round = JSON.parse(session.plan).rounds[Math.floor(position / 7)];
