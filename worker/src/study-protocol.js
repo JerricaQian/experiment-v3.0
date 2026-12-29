@@ -20,16 +20,21 @@ export function taskInstructions(saved = {}) {
 export const steps = ["情境构建", "问题定义", "概念生成", "类比推理", "突变", "反思", "合成"];
 export const allowedSteps = [[], [1], [1, 2], [2, 3], [2, 3, 4], [2, 3, 5], [1, 2, 3, 4, 5, 6]];
 const promptOrder = [0, 1, 2, 3, 5, 4, 6];
-const themes = ["运动健身", "旅行探险", "睡眠与休息", "日常饮食与营养管理", "日常通勤", "语言学习"];
+const themes = ["运动健身", "旅行探险", "睡眠与休息", "日常饮食与营养管理", "日常通勤", "语言学习", "闲置物品管理"];
 const fieldName = "最终想法";
 const maxInputLength = 12000;
+
+// The schedule codes T1–T6 identify slots. Existing sessions read their saved questionSet.
+function formalSet(material) {
+  return `T0${Number(material.slice(1)) + 1}`;
+}
 
 export function scheduleFor(enrollment, sessionId) {
   const scheduleId = `S${String((enrollment - 1) % 36 + 1).padStart(2, "0")}`;
   const rounds = schedule[scheduleId].map((cell, index) => {
     const [mode, material, sources] = cell.split(" ");
     return { id: `${sessionId}:${index + 1}`, number: index + 1, mode, material,
-      questionSet: `T0${material.slice(1)}`, sources: [...sources] };
+      questionSet: formalSet(material), sources: [...sources] };
   });
   rounds.unshift({ id: `${sessionId}:0`, number: 0, mode: "no-ai", material: "T01",
     questionSet: "T01", sources: Array(7).fill("independent") });
@@ -40,7 +45,7 @@ function stepTask(round, step, content) {
   const set = content.questions[round.questionSet];
   const index = round.number === 0 ? step - 1 : promptOrder[step - 1];
   return { name: round.number === 0 ? content.stages[index] : steps[step - 1], stageTitle: content.stages[index], prompt: set.prompts[index],
-    caseText: index === 3 ? set.caseText : "", theme: round.number === 0 ? "" : themes[Number(round.material.slice(1)) - 1] };
+    caseText: index === 3 ? set.caseText : "", theme: round.number === 0 ? "" : themes[Number(round.questionSet.slice(1)) - 1] };
 }
 
 function outsideReferences(prompt, step) {
@@ -53,7 +58,7 @@ function outsideReferences(prompt, step) {
 export function auditTaskReferences(content) {
   const conflicts = [];
   for (let material = 1; material <= 6; material++) {
-    const questionSet = `T0${material}`;
+    const questionSet = formalSet(`T${material}`);
     for (let step = 1; step <= 7; step++) {
       const task = stepTask({ number: 1, material: `T${material}`, questionSet }, step, content);
       const extra = outsideReferences(task.prompt, step);
@@ -386,14 +391,6 @@ export async function studyRoute(request, env, ctx, protocol) {
   }
   if (session.archived && action !== "log") return reply({ error: "此场次已归档，请返回编号页进入最新场次。" }, 409);
 
-  if (action === "reserve") {
-    const updated = await db.prepare(`UPDATE study_sessions SET no_ai_attempt = no_ai_attempt + 1
-      WHERE id = ? AND no_ai_attempt = ? AND no_ai_attempt < 2
-      AND NOT EXISTS (SELECT 1 FROM study_trials WHERE session_id = ? AND position >= 7)
-      RETURNING *`).bind(id, body.attempt, id).first();
-    return updated ? reply(await sessionView(db, updated)) : reply({ error: "当前场次不能换题重做，请主试核对。" }, 409);
-  }
-
   const { position, trialId, submissionId, roundId, step } = body;
   if (!Number.isInteger(position) || position < 0 || position >= 49) return reply({ error: "无效的任务位置。" }, 400);
   if (action === "open") {
@@ -406,7 +403,7 @@ export async function studyRoute(request, env, ctx, protocol) {
     .bind(trialId ?? "", id, position, roundId ?? "", step ?? 0).first();
   const trial = await getTrial();
   if (!trial) return reply({ error: "场次、轮次或试次不匹配，请重新载入。" }, 409);
-  if (action === "log" || action === "save") {
+  if (action === "log" || action === "save" || action === "reserve") {
     const events = body.events;
     if (!Array.isArray(events) || events.length > 1500 || events.some(event =>
       !/^[a-f\d-]{36}$/.test(event?.id ?? "") || !textWithin(event.type, 70) ||
@@ -419,6 +416,33 @@ export async function studyRoute(request, env, ctx, protocol) {
     const saveMarkers = db.prepare(`INSERT OR IGNORE INTO study_events (id, session_id, trial_id, data)
       SELECT json_extract(value, '$.id'), ?, ?, value FROM json_each(?)`)
       .bind(id, trial.id, JSON.stringify(eventsToSave));
+    if (action === "reserve") {
+      if (trial.source !== "independent" || trial.completed_at || trial.attempt !== body.attempt ||
+          body.attempt !== session.no_ai_attempt || body.attempt >= 2) {
+        return reply({ error: "当前场次不能换题重做，请重新载入。" }, 409);
+      }
+      if (!textWithin(body.recall, 12000) || !validEffort(body.effort, trial, true)) {
+        return reply({ error: "换题前的口述或评分无法保存，请核对后重试。" }, 400);
+      }
+
+      // One transaction freezes the unfinished trial without counting it as completed.
+      // Recheck the attempt inside the transaction so a stale tab cannot replace the draft.
+      const activeDraft = `id = ? AND completed_at IS NULL AND attempt = (
+        SELECT no_ai_attempt FROM study_sessions WHERE id = ? AND no_ai_attempt < 2
+        AND NOT EXISTS (SELECT 1 FROM study_trials WHERE session_id = ? AND position >= 7)
+      )`;
+      const draft = db.prepare(`UPDATE study_trials SET recall = ? WHERE ${activeDraft}`)
+        .bind(body.recall, trial.id, id, id);
+      const rating = db.prepare(`INSERT INTO study_effort (trial_id, ratings)
+        SELECT id, ? FROM study_trials WHERE ${activeDraft}`)
+        .bind(JSON.stringify(body.effort), trial.id, id, id);
+      const advance = db.prepare(`UPDATE study_sessions SET no_ai_attempt = no_ai_attempt + 1
+        WHERE id = ? AND no_ai_attempt = ? AND EXISTS (SELECT 1 FROM study_trials WHERE ${activeDraft})
+        RETURNING *`).bind(id, body.attempt, trial.id, id, id);
+      const [, , result] = await db.batch([draft, rating, advance, saveMarkers]);
+      const updated = result.results[0];
+      return updated ? reply(await sessionView(db, updated)) : reply({ error: "当前任务已变更，请重新载入。" }, 409);
+    }
     if (action === "log") {
       if (body.checkpoint === undefined) {
         if (events.length) await saveMarkers.run();
@@ -450,13 +474,16 @@ export async function studyRoute(request, env, ctx, protocol) {
     if (!validEffort(body.effort, trial)) {
       return reply({ error: "请为每道心理努力问题选择 1 至 9 的整数评分。" }, 400);
     }
-    const saveEffort = db.prepare("INSERT OR IGNORE INTO study_effort (trial_id, ratings) VALUES (?, ?)")
-      .bind(trial.id, JSON.stringify(body.effort));
+    const saveEffort = db.prepare(`INSERT OR IGNORE INTO study_effort (trial_id, ratings)
+      SELECT id, ? FROM study_trials WHERE id = ? AND completed_at IS NOT NULL`)
+      .bind(JSON.stringify(body.effort), trial.id);
     const finish = db.prepare(`UPDATE study_trials SET final_idea = ?, recall = ?, completed_at = ?
-      WHERE id = ? AND session_id = ? AND completed_at IS NULL`)
+      WHERE id = ? AND session_id = ? AND completed_at IS NULL
+      AND (position >= 7 OR attempt = (SELECT no_ai_attempt FROM study_sessions WHERE id = study_trials.session_id))`)
       .bind(trial.source === "independent" ? null : body.finalIdea, body.recall, nowText(), trial.id, id);
     await db.batch([saveMarkers, finish, saveEffort]);
-    return reply(publicTrial(await getTrial()));
+    const saved = await getTrial();
+    return saved.completed_at ? reply(publicTrial(saved)) : reply({ error: "当前任务已变更，请重新载入。" }, 409);
   }
 
   if (action === "question") {

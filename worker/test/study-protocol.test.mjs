@@ -30,14 +30,16 @@ function fixture(modelResponse) {
     async batch(queries) {
       storage.exec("BEGIN");
       try {
+        const responses = [];
         for (const query of queries) {
           if (failArchive && query.sql.includes("UPDATE study_trials SET final_idea")) {
             failArchive = false;
             throw new Error("simulated write failure");
           }
-          query.run();
+          responses.push(await query.all());
         }
         storage.exec("COMMIT");
+        return responses;
       } catch (error) {
         storage.exec("ROLLBACK");
         throw error;
@@ -78,7 +80,11 @@ test("the 36 source schedules have six different materials, two rounds per mode 
     assert.equal(plan.rounds[0].mode, "no-ai");
     assert.ok(plan.rounds[0].sources.every(source => source === "independent"));
     const formal = plan.rounds.slice(1);
-    assert.equal(new Set(formal.map(round => round.material)).size, 6);
+    assert.deepEqual(plan.rounds.map(round => round.questionSet).sort(),
+      ["T01", "T02", "T03", "T04", "T05", "T06", "T07"]);
+    assert.deepEqual(formal.map(round => [round.mode, round.material, round.sources.join("")].join(" ")),
+      schedule[plan.scheduleId]);
+    for (const round of formal) assert.equal(Number(round.questionSet.slice(1)), Number(round.material.slice(1)) + 1);
     for (const mode of ["C", "P", "G"]) {
       const [first, second, ...extra] = formal.filter(round => round.mode === mode);
       assert.ok(first && second && extra.length === 0);
@@ -94,11 +100,11 @@ test("the 36 source schedules have six different materials, two rounds per mode 
 test("the bank audit reports explicit out-of-scope references before allocating a new session", async () => {
   assert.deepEqual(auditTaskReferences(defaultTaskContent), []);
   const published = structuredClone(defaultTaskContent);
-  published.questions.T01.prompts[3] = "请参照以上案例，并根据第1步的内容创造一个新的想法。";
-  published.questions.T06.prompts[4] = "请使用第四步的成果，分析第二步的可行性。";
+  published.questions.T02.prompts[3] = "请参照以上案例，并根据第1步的内容创造一个新的想法。";
+  published.questions.T07.prompts[4] = "请使用第四步的成果，分析第二步的可行性。";
   assert.deepEqual(auditTaskReferences(published), [
-    "T01 第 4 步（类比推理）要求引用第 1 步",
-    "T06 第 6 步（反思）要求引用第 4 步"
+    "T02 第 4 步（类比推理）要求引用第 1 步",
+    "T07 第 6 步（反思）要求引用第 4 步"
   ]);
   const simulation = fixture(() => assert.fail("No request should reach the model"));
   await simulation.authenticate();
@@ -372,6 +378,71 @@ test("a missing or oversized prior final idea pauses the experiment before the n
   assert.match(oversized.data.error, /超过输入上限/);
   const paused = (await simulation.call(root)).data;
   assert.equal(paused.trials.length, 8);
+});
+
+test("No AI replacement preserves partial attempts, rejects stale writes and resumes only the active set", async () => {
+  const simulation = fixture(() => assert.fail("No AI"));
+  await simulation.authenticate();
+  const who = { participantId: "MOCK-SWAP", enrollment: 3 };
+  const { data: study } = await simulation.call("study", who);
+  const root = "study/" + study.id;
+  const first = (await simulation.call(root + "/open", { position: 0 })).data;
+  const save = { ...identity(first), recall: "已完成", effort: { noAi: 9 }, events: [] };
+  assert.equal((await simulation.call(root + "/save", save)).status, 200);
+  const second = (await simulation.call(root + "/open", { position: 1 })).data;
+  const swap = { ...identity(second), attempt: 0, recall: "  草稿\n下一行  ", effort: { noAi: 6 }, events: [] };
+  const reserve = body => simulation.call(root + "/reserve", body);
+  assert.equal((await reserve({ ...swap, effort: { noAi: 10 } })).status, 400);
+  assert.equal((await reserve({ ...swap, ...identity(first) })).status, 409);
+  const changed = await reserve(swap);
+  assert.equal(changed.status, 200);
+  assert.equal(changed.data.completed, 0);
+  assert.equal((await reserve({ ...swap, recall: "旧页面覆盖" })).status, 409);
+  assert.equal((await simulation.call(root + "/save", swap)).status, 409);
+  const spare = (await simulation.call(root + "/open", { position: 0 })).data;
+  assert.equal(spare.recall, null);
+  assert.equal(spare.effort, null);
+  assert.equal((await reserve({ ...identity(spare), attempt: 1, recall: "只填口述", effort: {}, events: [] })).status, 200);
+  const last = (await simulation.call(root + "/open", { position: 0 })).data;
+  assert.equal((await reserve({ ...swap, ...identity(last), attempt: 2 })).status, 409);
+  assert.equal((await simulation.call(root + "/save", { ...identity(last), recall: "换题后", effort: { noAi: 1 }, events: [] })).status, 200);
+  const { data: resumed } = await simulation.call("study", who);
+  assert.equal(resumed.completed, 1);
+  assert.equal(resumed.noAiAttempt, 2);
+  const byId = row => resumed.trials.find(saved => saved.id === row.id);
+  assert.equal(byId(first).recall, save.recall);
+  assert.equal(byId(second).recall, swap.recall);
+  assert.deepEqual(byId(second).effort, swap.effort);
+  assert.equal(byId(second).completedAt, null);
+  assert.equal(byId(spare).recall, "只填口述");
+  assert.equal(byId(spare).effort.noAi, undefined);
+  assert.equal(byId(last).recall, "换题后");
+  assert.equal(byId(last).effort.noAi, 1);
+});
+
+test("an existing session opens its saved formal set even after the new allocation takes effect", async () => {
+  const simulation = fixture(() => assert.fail("no model needed"));
+  await simulation.authenticate();
+  const who = { participantId: "MOCK-LEGACY", enrollment: 1 };
+  const { data: session } = await simulation.call("study", who);
+  const root = "study/" + session.id;
+  const plan = JSON.parse(simulation.storage.prepare("SELECT plan FROM study_sessions WHERE id = ?").get(session.id).plan);
+  for (const round of plan.rounds.slice(1)) round.questionSet = "T0" + round.material.slice(1);
+  simulation.storage.prepare("UPDATE study_sessions SET plan = ? WHERE id = ?").run(JSON.stringify(plan), session.id);
+  const { data: resumed } = await simulation.call("study", who);
+  assert.deepEqual(resumed.rounds, plan.rounds);
+  for (let position = 0; position < 7; position++) {
+    const { data: trial } = await simulation.call(root + "/open", { position });
+    assert.equal((await simulation.call(root + "/save", {
+      ...identity(trial), recall: "", effort: { noAi: 5 }, events: []
+    })).status, 200);
+  }
+  const { data: opened } = await simulation.call(root + "/open", { position: 7 });
+  assert.equal(opened.task.prompt, resumed.taskContent.content.questions.T05.prompts[0]);
+  assert.equal(opened.task.theme, "日常通勤");
+  const { data: restart } = await simulation.call(root + "/restart", {});
+  assert.equal(restart.rounds[1].questionSet, "T06");
+  assert.deepEqual(restart.rounds.map(r => r.sources), resumed.rounds.map(r => r.sources));
 });
 
 test("re-entering resumes the latest run while restarting preserves the old records and allocation", async () => {

@@ -92,11 +92,13 @@ function toast(message) {
   toast.timeout = window.setTimeout(() => els.toast.classList.remove("show"), 2600);
 }
 
+function createAnchor(type, timestamp) {
+  return { id: crypto.randomUUID(), trialId: currentTrial().record.id, type, phase: state.phase, timestamp };
+}
+
 function logAnchor(type, timestamp = beijingTimestamp()) {
   if (state.anchors.length) state.hasUnexportedRecords = true;
-  state.anchors.push({
-    id: crypto.randomUUID(), trialId: currentTrial().record.id, type, phase: state.phase, timestamp
-  });
+  state.anchors.push(createAnchor(type, timestamp));
   $("#headerExport").disabled = false;
   rememberStudy();
 }
@@ -226,12 +228,12 @@ function updateTaskActions() {
   els.previous.disabled = state.busy || state.phase === currentPath()[0] || trial.pending || trial.finished;
   els.next.disabled = state.busy || trial.pending || (aiPage && !trial.aiReply);
   els.bell.disabled = state.busy;
-  if (state.phase === "initial") {
-    const locked = state.busy || Boolean(trial.record.submissionId);
-    els.initialInput.disabled = els.taskReview.disabled = locked;
-  }
+  const lockedPre = state.phase === "initial" && Boolean(trial.record.submissionId);
+  els.initialInput.disabled = state.phase !== "initial" || state.busy || lockedPre;
+  els.taskReview.disabled = !["initial", "recall", "final-idea"].includes(state.phase) || state.busy || trial.finished || lockedPre;
+  els.finalIdea.disabled = state.phase !== "final-idea" || state.busy || trial.finished;
   for (const group of els.effortScale.querySelectorAll("fieldset")) {
-    group.disabled = state.busy || trial.finished || (state.phase === "initial" && Boolean(trial.record.submissionId));
+    group.disabled = state.busy || trial.finished || lockedPre;
   }
   els.humanInput.disabled = state.phase !== "human-answer" || state.busy || trial.finished || Boolean(trial.record.humanAnswer);
   const independent = currentRound().number === 0;
@@ -374,11 +376,8 @@ function renderTask() {
   $("#humanInputTitle").textContent = copy.humanInputTitle;
   els.humanInput.value = trial.humanAnswer;
   els.finalField.classList.toggle("is-hidden", !finalPage);
-  els.initialInput.disabled = !initialPage || Boolean(trial.record.submissionId);
   els.initialInput.value = trial.initial;
-  els.finalIdea.disabled = !finalPage || trial.finished;
   els.finalIdea.value = trial.finalIdea;
-  els.taskReview.disabled = !recallPage || trial.finished || (prePage && Boolean(trial.record.submissionId));
   els.taskReview.value = prePage ? trial.preRecall : trial.recall;
   if (responsePage) {
     els.responseTitle.textContent = reflection ? copy.humanResponseTitle : copy.aiTitle;
@@ -539,9 +538,11 @@ function previousStep() {
 async function repeatRound() {
   if (els.refreshMode.disabled) return;
   await runStudyAction(async () => {
-    logAnchor("round_replaced");
-    await saveEvents();
-    const updated = await studyAction("reserve", { attempt: state.study.noAiAttempt });
+    const trial = currentTrial();
+    const updated = await studyAction("reserve", {
+      ...trialData(trial), attempt: state.study.noAiAttempt, recall: trial.recall, effort: trial.effort,
+      events: [...eventsForTrial(trial), createAnchor("round_replaced", beijingTimestamp())]
+    });
     restoreStudyRecords(updated, readStudyCheckpoint());
     await openPosition(0);
     enterPhase(currentPath()[0]);
@@ -765,16 +766,18 @@ function exportData() {
     "回答来源：独立思考 = 口述回顾，H = 本人回答，A = AI 回答", "", "【分配表】"
   ];
   for (const round of state.rounds) {
-    lines.push(round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material} ${round.sources.join("")}` : "No AI · 独立阶段");
+    lines.push(round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material}（${round.questionSet}） ${round.sources.join("")}` : "No AI · 独立阶段");
     round.attempts.forEach(({ questionSet, trials }, attemptIndex) => {
       for (const trial of trials) {
         if (!trial.record) continue;
         const record = trial.record;
-        const status = attemptIndex < round.attempts.length - 1 ? "换题前记录" : trial.finished ? "已完成" : "未完成";
+        const replaced = attemptIndex < round.attempts.length - 1;
+        const status = replaced ? "换题前记录" : trial.finished ? "已完成" : "未完成";
         lines.push("", "========================================",
-          round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material} · ${round.id}` : `No AI · ${questionSet.id} · 尝试 ${attemptIndex + 1}`,
+          round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material}（${round.questionSet}） · ${round.id}` : `No AI · ${questionSet.id} · 尝试 ${attemptIndex + 1}`,
           `${round.number ? `题号 ${(round.number - 1) * 7 + record.step} · ` : ""}${record.task.stageTitle ?? record.task.name} · ${round.number ? trial.source : "独立思考"}（${status}）`,
           `步号：${record.step} · 试次：${record.id}`, `题干：${record.task.prompt}`);
+        if (replaced) lines.push(trial.finished ? "换题前状态：已提交" : "换题前状态：未提交草稿");
         if (record.task.caseText) lines.push(`案例：\n${record.task.caseText}`);
         if (record.materials.length) lines.push("【本步锁定素材】", ...record.materials.map(item =>
           `第 ${item.step} 步 ${item.activity} · ${item.fieldName}：${item.text}`));

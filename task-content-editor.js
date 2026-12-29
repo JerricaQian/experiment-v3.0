@@ -59,8 +59,8 @@
   let localDraft;
   let activePage;
   for (const { id } of questionSets) {
-    const usage = id === "T01" ? "No AI 首套 / CPG 按排程" :
-      id === "T07" ? "当前排程未使用" : ["T08", "T09"].includes(id) ? "No AI 备选" : "CPG 按排程";
+    const usage = id === "T01" ? "No AI 首套" :
+      ["T08", "T09"].includes(id) ? "No AI 备选" : "C/P/G 按排程";
     sets.add(new Option(`${id} · ${usage}`, id));
   }
 
