@@ -101,10 +101,10 @@ test("the bank audit reports explicit out-of-scope references before allocating 
   assert.deepEqual(auditTaskReferences(defaultTaskContent), []);
   const published = structuredClone(defaultTaskContent);
   published.questions.T02.prompts[3] = "请参照以上案例，并根据第1步的内容创造一个新的想法。";
-  published.questions.T07.prompts[4] = "请使用第四步的成果，分析第二步的可行性。";
+  published.questions.T07.prompts[4] = "请使用第六步的成果，分析第二步的可行性。";
   assert.deepEqual(auditTaskReferences(published), [
     "T02 第 4 步（类比推理）要求引用第 1 步",
-    "T07 第 6 步（反思）要求引用第 4 步"
+    "T07 第 5 步（反思）要求引用第 6 步"
   ]);
   const simulation = fixture(() => assert.fail("No request should reach the model"));
   await simulation.authenticate();
@@ -147,11 +147,16 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
     assert.equal(open.status, 200, JSON.stringify(open.data));
     let trial = open.data;
     assert.equal((await simulation.call(`${root}/open`, { position })).data.id, trial.id);
-    const publishedIndex = formal ? [0, 1, 2, 3, 5, 4, 6][step - 1] : step - 1;
+    const publishedIndex = step - 1;
     const publishedSet = reviewedCopy.questions[round.questionSet];
     assert.equal(trial.task.stageTitle, reviewedCopy.stages[publishedIndex]);
     assert.equal(trial.task.prompt, publishedSet.prompts[publishedIndex]);
     assert.equal(trial.task.caseText, step === 4 ? publishedSet.caseText : "");
+    assert.equal(trial.step, step);
+    assert.equal(trial.originalStep, undefined);
+    if (formal && step === 5) assert.deepEqual(trial.materials.map(m => m.step), [2, 3, 4]);
+    if (formal && step === 6) assert.deepEqual(trial.materials.map(m => m.step), [2, 3, 5]);
+    if (formal && step === 7) assert.deepEqual(trial.materials.slice(-2).map(m => m.activity), ["反思", "重构"]);
     const materialSteps = formal ? allowedSteps[step - 1] : [];
     assert.deepEqual(trial.materials.map(material => material.step), materialSteps);
     for (const material of trial.materials) {
@@ -235,7 +240,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
       assert.deepEqual(resumed.events.filter(event => event.trialId === trial.id),
         first.map(event => ({ ...event, trialId: trial.id })));
     }
-    const ratePartner = formal && step === 6 && trial.source === "A";
+    const ratePartner = formal && step === 5 && trial.source === "A";
     assert.equal(trial.requiresSatisfaction, ratePartner);
     const effort = formal ? { post: 9 } : { noAi: 5 };
     if (ratePartner) {
@@ -304,6 +309,43 @@ async function openLockedAiTrial(simulation, participantId) {
   const locked = (await simulation.call(`${root}/question`, { ...identity(current), pre: 7, preRecall: "", question: "  保留原始问题  " })).data;
   return { root, locked };
 }
+
+test("legacy trials keep their original answers, source, IDs and satisfaction under the corrected steps", async () => {
+  const simulation = fixture(() => assert.fail("No calls during historical read"));
+  await simulation.authenticate();
+  const { data: session } = await simulation.call("study", { participantId: "MOCK-OLD-STEPS", enrollment: 1 });
+  const root = "study/" + session.id;
+  const round = session.rounds[2];
+  const db = simulation.storage;
+  const add = db.prepare(`INSERT INTO study_trials
+    (id, session_id, position, round_id, step, source, task, materials, final_idea, completed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const [index, name] of ["突变", "反思"].entries()) {
+    const materials = index ? [{ step: 5, activity: "突变", fieldName: "最终想法", text: "旧重构" }] : [];
+    add.run(ids[index], session.id, 18 + index, round.id, 5 + index, round.sources[4 + index],
+      JSON.stringify({ name, stageTitle: name, prompt: "旧题" }), JSON.stringify(materials),
+      index ? "原反思" : "旧重构", new Date().toISOString());
+  }
+  db.prepare("INSERT INTO study_effort (trial_id,ratings) VALUES (?, ?)").run(ids[1], '{"post":7,"satisfaction":4}');
+  const resumed = (await simulation.call(root)).data;
+  const reflection = resumed.trials.find(t => t.step === 5);
+  const reframe = resumed.trials.find(t => t.step === 6);
+  assert.equal(reframe.originalStep, 5);
+  assert.equal(reframe.id, ids[0]);
+  assert.equal(reframe.finalIdea, "旧重构");
+  assert.equal(reframe.requiresSatisfaction, false);
+  assert.equal(reflection.originalStep, 6);
+  assert.equal(reflection.id, ids[1]);
+  assert.equal(reflection.finalIdea, "原反思");
+  assert.equal(reflection.requiresSatisfaction, true);
+  assert.equal(reflection.effort.satisfaction, 4);
+  assert.equal(reflection.materials[0].step, 6);
+  assert.equal(reflection.materials[0].text, reframe.finalIdea);
+  assert.equal(resumed.rounds[2].sources[4], reflection.source);
+  assert.equal((await simulation.call(root + "/log", { ...identity(reflection), events: [] })).status, 200);
+  assert.equal(db.prepare("SELECT step FROM study_trials WHERE id = ?").get(ids[1]).step, 6);
+});
 
 test("only an explicit retry can recover a failed A trial with the same locked question", async t => {
   const simulation = fixture(attempt => attempt === 1

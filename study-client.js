@@ -1,11 +1,8 @@
 "use strict";
 
 const studyCheckpointKey = "fieldwork:study:" + location.pathname;
-const formalStageOrder = [0, 1, 2, 3, 5, 4, 6];
-
-function publishedStage(roundNumber, stepIndex) {
-  const index = roundNumber ? formalStageOrder[stepIndex] : stepIndex;
-  return currentText().stages[index];
+function publishedStage(stepIndex) {
+  return currentText().stages[stepIndex];
 }
 
 function studyRequest(path, data) {
@@ -19,7 +16,7 @@ function studyRequest(path, data) {
 }
 
 function positionOfTrial() {
-  return state.roundIndex * stages.length + state.stageIndex;
+  return currentTrial().record.position;
 }
 
 function trialData(trial) {
@@ -89,7 +86,7 @@ function saveEvents(trial = currentTrial(), checkpoint) {
 async function openPosition(position) {
   const record = await studyAction("open", { position });
   state.roundIndex = Math.floor(position / stages.length);
-  state.stageIndex = position % stages.length;
+  state.stageIndex = record.step - 1;
   updateTrial(currentTrial(), record);
 }
 

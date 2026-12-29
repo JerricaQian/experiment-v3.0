@@ -167,7 +167,7 @@ function renderSteps() {
     return { ...mode, rounds, completed };
   });
   const headers = stages.map((_, index) => {
-    const name = publishedStage(currentRound().number, index);
+    const name = publishedStage(index);
     return `<th scope="col" class="stage-heading">${escapeHtml(name)}</th>`;
   }).join("");
   const groups = progress.map(({ id, label, taskCount, rounds, completed }) => {
@@ -180,7 +180,7 @@ function renderSteps() {
         const current = active && stageIndex === state.stageIndex;
         const source = number ? trial.source.toLowerCase() : "solo";
         const sourceLabel = number ? { h: "H 本人回答", a: "A AI 回答" }[source] : "独立思考";
-        const name = publishedStage(number, stageIndex);
+        const name = publishedStage(stageIndex);
         const labelText = escapeHtml(`${name}，${sourceLabel}，${trial.finished ? "已完成" : current ? "当前任务" : "待进行"}`);
         const letter = source === "solo" ? "·" : trial.source;
         return `<td${current ? ' aria-current="step"' : ""} aria-label="${labelText}" title="${labelText}">
@@ -345,7 +345,7 @@ function renderTask() {
   els.condition.textContent = round.number
     ? `${state.study.scheduleId} · 第 ${round.number} / 6 轮 · 题号 ${(round.number - 1) * 7 + state.stageIndex + 1}`
     : "独立阶段 · No AI";
-  els.stageTitle.textContent = publishedStage(round.number, state.stageIndex);
+  els.stageTitle.textContent = publishedStage(state.stageIndex);
   els.taskPrompt.textContent = question.prompt;
   els.taskCase.textContent = question.caseText;
   els.taskCase.classList.toggle("is-hidden", !question.caseText);
@@ -777,6 +777,7 @@ function exportData() {
           round.number ? `第 ${round.number} 轮 · ${round.mode} ${round.material}（${round.questionSet}） · ${round.id}` : `No AI · ${questionSet.id} · 尝试 ${attemptIndex + 1}`,
           `${round.number ? `题号 ${(round.number - 1) * 7 + record.step} · ` : ""}${record.task.stageTitle ?? record.task.name} · ${round.number ? trial.source : "独立思考"}（${status}）`,
           `步号：${record.step} · 试次：${record.id}`, `题干：${record.task.prompt}`);
+        if (record.originalStep) lines.push(`原场次实际作答步号：${record.originalStep}（按现行阶段编号导出）`);
         if (replaced) lines.push(trial.finished ? "换题前状态：已提交" : "换题前状态：未提交草稿");
         if (record.task.caseText) lines.push(`案例：\n${record.task.caseText}`);
         if (record.materials.length) lines.push("【本步锁定素材】", ...record.materials.map(item =>

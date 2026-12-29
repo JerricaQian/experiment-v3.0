@@ -122,8 +122,7 @@
   }
 
   function stageLabel(index) {
-    const step = formalStageOrder.indexOf(index) + 1;
-    return step === index + 1 ? `第 ${step} 步` : `No AI 第 ${index + 1} 步 · CPG 第 ${step} 步`;
+    return `第 ${index + 1} 步`;
   }
 
   function showQuestion() {

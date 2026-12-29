@@ -17,9 +17,8 @@ export function taskInstructions(saved = {}) {
   return copy;
 }
 
-export const steps = ["情境构建", "问题定义", "概念生成", "类比推理", "突变", "反思", "合成"];
+export const steps = ["情境构建", "问题定义", "概念生成", "类比推理", "反思", "重构", "合成"];
 export const allowedSteps = [[], [1], [1, 2], [2, 3], [2, 3, 4], [2, 3, 5], [1, 2, 3, 4, 5, 6]];
-const promptOrder = [0, 1, 2, 3, 5, 4, 6];
 const themes = ["运动健身", "旅行探险", "睡眠与休息", "日常饮食与营养管理", "日常通勤", "语言学习", "闲置物品管理"];
 const fieldName = "最终想法";
 const maxInputLength = 12000;
@@ -43,7 +42,7 @@ export function scheduleFor(enrollment, sessionId) {
 
 function stepTask(round, step, content) {
   const set = content.questions[round.questionSet];
-  const index = round.number === 0 ? step - 1 : promptOrder[step - 1];
+  const index = step - 1;
   return { name: round.number === 0 ? content.stages[index] : steps[step - 1], stageTitle: content.stages[index], prompt: set.prompts[index],
     caseText: index === 3 ? set.caseText : "", theme: round.number === 0 ? "" : themes[Number(round.questionSet.slice(1)) - 1] };
 }
@@ -165,22 +164,45 @@ const trialsWithRatings = `SELECT study_trials.*, study_effort.ratings,
   LEFT JOIN study_pre ON study_pre.trial_id = study_trials.id
   LEFT JOIN study_human_answers ON study_human_answers.trial_id = study_trials.id`;
 const nowText = () => new Date().toISOString();
-// Formal trials have a fixed protocol order even when published stage titles change.
-function requiresSatisfaction(trial) {
-  return trial.source === "A" && trial.step === 6;
+// Keep the original database position and trial ID for resumption. A trial that
+// already exposed a task retains its answer, source and rating under that task.
+function stageNumber(step, name) {
+  if (step === 5 && name === "突变") return 6;
+  if (step === 6 && name === "反思") return 5;
+  return step;
 }
 
-const publicTrial = row => ({
-  id: row.id, position: row.position, attempt: row.attempt, roundId: row.round_id, step: row.step, source: row.source,
-  requiresSatisfaction: requiresSatisfaction(row),
-  task: JSON.parse(row.task), materials: JSON.parse(row.materials), submissionId: row.submission_id,
-  humanAnswer: row.human_answer ?? null, humanAt: row.human_at ?? null,
-  question: row.question, aiStatus: row.ai_status, aiReply: row.ai_reply, aiError: row.ai_error, aiAt: row.ai_at,
-  finalIdea: row.final_idea, recall: row.recall, preRecall: row.pre_recall ?? null,
-  effort: row.pre_rating != null ? { ...JSON.parse(row.ratings ?? "{}"), pre: row.pre_rating }
-    : row.ratings ? JSON.parse(row.ratings) : null,
-  completedAt: row.completed_at
-});
+function displayStep(row) {
+  return row.position >= 7 && (row.step === 5 || row.step === 6)
+    ? stageNumber(row.step, JSON.parse(row.task).name) : row.step;
+}
+
+function requiresSatisfaction(trial) {
+  return trial.source === "A" && displayStep(trial) === 5;
+}
+
+function displayMaterials(row) {
+  return JSON.parse(row.materials).map(item => {
+    const step = stageNumber(item.step, item.activity);
+    return step === item.step ? item : { ...item, step, activity: steps[step - 1] };
+  }).sort((a, b) => a.step - b.step);
+}
+
+function publicTrial(row) {
+  const step = displayStep(row);
+  return {
+    id: row.id, position: row.position, attempt: row.attempt, roundId: row.round_id, step, source: row.source,
+    ...(step === row.step ? {} : { originalStep: row.step }),
+    requiresSatisfaction: requiresSatisfaction(row),
+    task: JSON.parse(row.task), materials: displayMaterials(row), submissionId: row.submission_id,
+    humanAnswer: row.human_answer ?? null, humanAt: row.human_at ?? null,
+    question: row.question, aiStatus: row.ai_status, aiReply: row.ai_reply, aiError: row.ai_error, aiAt: row.ai_at,
+    finalIdea: row.final_idea, recall: row.recall, preRecall: row.pre_recall ?? null,
+    effort: row.pre_rating != null ? { ...JSON.parse(row.ratings ?? "{}"), pre: row.pre_rating }
+      : row.ratings ? JSON.parse(row.ratings) : null,
+    completedAt: row.completed_at
+  };
+}
 
 async function sessionView(db, session) {
   const [{ results: trials }, { results: events }, checkpoint] = await Promise.all([
@@ -190,12 +212,21 @@ async function sessionView(db, session) {
   ]);
   const taskContent = JSON.parse(session.copy);
   taskContent.content.instructions = taskInstructions(taskContent.content.instructions);
+  const plan = JSON.parse(session.plan);
+  // Unbound sessions have a negative storage key; their original schedule still identifies the enrollment.
+  const enrollment = session.enrollment < 0
+    ? (plan.cycle - 1) * 36 + Number(plan.scheduleId.slice(1)) : session.enrollment;
+  for (const row of trials) {
+    if (row.step !== 5 || displayStep(row) !== 6) continue;
+    const { sources } = plan.rounds[Math.floor(row.position / 7)];
+    [sources[4], sources[5]] = [sources[5], sources[4]];
+  }
   const active = trials.filter(row => row.position >= 7 || row.attempt === session.no_ai_attempt);
   return {
-    id: session.id, participantId: session.participant, enrollment: session.enrollment, runNumber: session.run_number,
+    id: session.id, participantId: session.participant, enrollment, runNumber: session.run_number,
     archived: Boolean(session.archived),
     checkpoint: checkpoint ? { ...JSON.parse(checkpoint.data), trialId: checkpoint.trial_id, id: session.id } : null,
-    ...JSON.parse(session.plan), model: session.model, taskContent,
+    ...plan, model: session.model, taskContent,
     noAiAttempt: session.no_ai_attempt, completed: active.filter(row => row.completed_at).length,
     trials: trials.map(publicTrial), events: events.map(row => ({ ...JSON.parse(row.data), trialId: row.trial_id }))
   };
@@ -216,23 +247,26 @@ async function openTrial(db, session, position) {
   const attempt = roundNumber === 0 ? session.no_ai_attempt : 0;
   const taskContent = JSON.parse(session.copy).content;
   const selectedRound = attempt ? { ...round, questionSet: `T0${7 + attempt}` } : round;
-  const task = stepTask(selectedRound, step, taskContent);
+  let stage = step;
   const materials = [];
   if (roundNumber) {
-    const { results } = await db.prepare(`SELECT step, final_idea FROM study_trials
+    const { results } = await db.prepare(`SELECT step, position, task, final_idea FROM study_trials
       WHERE session_id = ? AND round_id = ? AND completed_at IS NOT NULL ORDER BY step`)
       .bind(session.id, round.id).all();
-    const prior = new Map(results.map(row => [row.step, row.final_idea]));
-    for (const needed of allowedSteps[step - 1]) {
+    const prior = new Map(results.map(row => [displayStep(row), row.final_idea]));
+    // A legacy round may already have finished reframing in its fifth slot.
+    if (step === 6 && prior.has(6) && !prior.has(5)) stage = 5;
+    for (const needed of allowedSteps[stage - 1]) {
       const original = prior.get(needed);
       if (typeof original !== "string" || !original.trim()) {
         return { error: `无法读取本轮第 ${needed} 步已确认的成果。实验暂停，请主试核对。` };
       }
       materials.push({ step: needed, activity: steps[needed - 1], fieldName, text: original });
     }
-    if (makeUserText(task, materials, "").length >= maxInputLength) {
-      return { error: "本步原始题面与指定成果超过输入上限。实验暂停，请主试核对。" };
-    }
+  }
+  const task = stepTask(selectedRound, stage, taskContent);
+  if (roundNumber && makeUserText(task, materials, "").length >= maxInputLength) {
+    return { error: "本步原始题面与指定成果超过输入上限。实验暂停，请主试核对。" };
   }
   await db.prepare(`INSERT OR IGNORE INTO study_trials (id, session_id, position, attempt, round_id, step, source, task, materials)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -258,7 +292,7 @@ async function runModel(env, session, trial, round, protocol) {
       ...(session.model === protocol.defaultModel ? { reasoning_effort: "low" } : {}),
       messages: [
         { role: "system", content: protocol.prompts[round.mode].role },
-        { role: "user", content: makeUserText(JSON.parse(trial.task), JSON.parse(trial.materials), trial.question) }
+        { role: "user", content: makeUserText(JSON.parse(trial.task), displayMaterials(trial), trial.question) }
       ]
     };
     const result = await fetch(protocol.modelUrl, {
@@ -384,6 +418,7 @@ export async function studyRoute(request, env, ctx, protocol) {
   if (!session) return reply({ error: "找不到此场次。" }, 404);
   if (!action && request.method === "GET") return reply(await sessionView(db, session));
   if (request.method !== "POST" || !body) return reply({ error: "无效的实验请求。" }, 400);
+  if (action === "restart" && session.enrollment < 0) return reply({ error: "此场次已解除绑定，请从编号页新建场次。" }, 409);
   if (action === "restart") {
     const { copy, conflicts } = await publishedStudyCopy(protocol);
     if (conflicts.length) return referenceConflict(conflicts, reply);
@@ -399,10 +434,10 @@ export async function studyRoute(request, env, ctx, protocol) {
     return opened.error ? reply({ error: opened.error }, 409) : reply(publicTrial(opened.row));
   }
 
-  const getTrial = () => db.prepare(`${trialsWithRatings} WHERE id = ? AND session_id = ? AND position = ? AND round_id = ? AND step = ?`)
-    .bind(trialId ?? "", id, position, roundId ?? "", step ?? 0).first();
+  const getTrial = () => db.prepare(`${trialsWithRatings} WHERE id = ? AND session_id = ? AND position = ? AND round_id = ?`)
+    .bind(trialId ?? "", id, position, roundId ?? "").first();
   const trial = await getTrial();
-  if (!trial) return reply({ error: "场次、轮次或试次不匹配，请重新载入。" }, 409);
+  if (!trial || step !== displayStep(trial)) return reply({ error: "场次、轮次或试次不匹配，请重新载入。" }, 409);
   if (action === "log" || action === "save" || action === "reserve") {
     const events = body.events;
     if (!Array.isArray(events) || events.length > 1500 || events.some(event =>
@@ -498,7 +533,7 @@ export async function studyRoute(request, env, ctx, protocol) {
     if (trial.question !== null) return sameSubmission(trial)
       ? reply(publicTrial(trial)) : reply({ error: "本题问题和 Pre 记录已锁定，请重新载入。" }, 409);
     if (position !== await nextPosition(db, session)) return reply({ error: "当前任务已变更，请重新载入。" }, 409);
-    if (makeUserText(JSON.parse(trial.task), JSON.parse(trial.materials), body.question).length > maxInputLength) {
+    if (makeUserText(JSON.parse(trial.task), displayMaterials(trial), body.question).length > maxInputLength) {
       return reply({ error: "问题及指定材料超出输入上限。实验暂停，请主试核对。" }, 409);
     }
     const submission = crypto.randomUUID();
