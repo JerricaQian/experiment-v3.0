@@ -122,6 +122,7 @@ function restoreTrialPage(checkpoint) {
   let phase = checkpoint?.phase;
   if (phase === "recall" && currentRound().number) phase = "final-idea";
   if (phase === "human-thinking") phase = "human-reflection";
+  if (trial.source === "H" && !record.humanAnswer && phase === "final-idea") phase = "human-answer";
   if (checkpoint?.trialId === record.id && currentPath().includes(phase)) {
     if (!record.submissionId) {
       trial.initial = checkpoint.initial;
@@ -139,6 +140,7 @@ function restoreTrialPage(checkpoint) {
     trial.recovering = Boolean(checkpoint.aiStarted && record.aiStatus === "unused");
     return phase;
   }
+  if (record.humanAnswer) return "final-idea";
   if (record.question) return trial.source === "A" ? "ai-response" : "human-reflection";
   return null;
 }

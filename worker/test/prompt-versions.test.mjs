@@ -220,8 +220,9 @@ test("editing task copy creates a new version while existing experiment snapshot
 
 test("new guidance appears for a published older release without replacing its edits or version number", async () => {
   const content = structuredClone(defaultTaskContent);
-  const newKeys = ["questionBellHint", "recallBellHint", "noAiIntro", "cpgIntro", "modeC", "modeP", "modeG"];
+  const newKeys = ["humanInputTitle", "questionBellHint", "recallBellHint", "noAiIntro", "cpgIntro", "modeC", "modeP", "modeG"];
   for (const key of newKeys) delete content.instructions[key];
+  content.instructions.preInstruction = "形成的想法";
   content.stages[1] = "已有阶段标题";
   content.questions.T03.prompts[0] = "已发布的题干";
   content.instructions.recallTitle = "已发布的口述指引";
@@ -239,7 +240,7 @@ test("new guidance appears for a published older release without replacing its e
   const sessionReply = await (await call("prompt-session?protocol=cpg&content=1", "POST", undefined, token)).json();
   assert.equal(sessionReply.taskContent.version, 5);
   assert.deepEqual(sessionReply.taskContent.content, {
-    ...content, instructions: { ...defaultTaskContent.instructions, ...content.instructions }
+    ...content, instructions: { ...defaultTaskContent.instructions, ...content.instructions, preInstruction: "提出想进一步探讨的问题/想法" }
   });
   const draft = structuredClone(sessionReply.taskContent.content);
   draft.instructions.questionBellHint = "调整后的敲铃提示";

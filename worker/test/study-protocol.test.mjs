@@ -167,13 +167,13 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
       assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), question, ...preData })).data.submissionId, trial.submissionId);
       assert.equal((await simulation.call(`${root}/question`, { ...identity(trial), ...preData, question: "改写故障测试" })).status, 409);
     }
-    const legacyH = position === 10;
+    const isHuman = trial.source === "H";
     const human = { ...identity(trial), humanAnswer: `  H ${position} 本人回答\n第二行保留空格  ` };
-    // Keep one legacy H submission for re-entry. All remaining H trials skip it.
-    if (legacyH) {
-      assert.equal(trial.source, "H");
+    if (isHuman) {
       assert.equal((await simulation.call(`${root}/human`, { ...human, humanAnswer: "   " })).status, 400);
       assert.equal((await simulation.call(`${root}/human`, { ...human, submissionId: "wrong" })).status, 409);
+      const incomplete = { ...identity(trial), effort: { post: 5 }, finalIdea: "最终想法", recall: "", events: [] };
+      assert.equal((await simulation.call(`${root}/save`, incomplete)).status, 409);
       const submitted = await simulation.call(`${root}/human`, human);
       assert.equal(submitted.status, 200);
       assert.equal(submitted.data.humanAnswer, human.humanAnswer);
@@ -182,7 +182,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
       assert.equal((await simulation.call(`${root}/human`, { ...human, humanAnswer: "改写" })).status, 409);
       const resumed = await simulation.call(root);
       assert.equal(resumed.data.trials.find(row => row.id === trial.id).humanAnswer, human.humanAnswer);
-    } else if (trial.source !== "H") {
+    } else {
       assert.equal((await simulation.call(`${root}/human`, human)).status, 409);
     }
     if (trial.source === "A") {
@@ -263,7 +263,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
     const archived = await simulation.call(`${root}/save`, save);
     assert.equal(archived.status, 200);
     assert.ok(archived.data.completedAt);
-    assert.equal(archived.data.humanAnswer, legacyH ? human.humanAnswer : null);
+    assert.equal(archived.data.humanAnswer, isHuman ? human.humanAnswer : null);
     assert.deepEqual(archived.data.effort, formal ? { pre: 5, ...effort } : effort);
     if (formal) assert.equal(archived.data.preRecall, "初步构思口述");
     assert.equal((await simulation.call(`${root}/save`, save)).data.completedAt, archived.data.completedAt);
@@ -273,7 +273,7 @@ test("S01 completes No AI and 42 formal trials with one isolated call per A ques
   }
   const final = (await simulation.call(root)).data;
   assert.equal(final.completed, 49);
-  assert.equal(final.trials.filter(row => row.humanAnswer).length, 1);
+  assert.equal(final.trials.filter(row => row.humanAnswer).length, 21);
   assert.equal(final.trials.flatMap(row => Object.values(row.effort)).length, 94);
   const rated = final.trials.filter(row => row.effort.satisfaction != null);
   assert.deepEqual(rated.map(row => session.rounds[Math.floor(row.position / 7)].mode).sort(), ["C", "G", "P"]);

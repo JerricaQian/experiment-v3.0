@@ -10,10 +10,11 @@
   ],
   "instructions": {
     "cpgRecallTitle": "请口述刚刚想法生成过程",
-    "preInstruction": "形成的想法",
+    "preInstruction": "提出想进一步探讨的问题/想法",
     "assignmentHint": "提交问题后，系统将告知本次由你自己回答，还是由 AI 回答。",
     "postInstruction": "根据自己的判断继续思考，形成最终的设计想法。",
     "initialTitle": "请口述刚刚的想法生成的过程\n（语音输入）\n形成问题\n（提交问题）",
+    "humanInputTitle": "请填写你的回答",
     "humanRequired": "请先填写本人回答。",
     "humanTitle": "本题由 你 回答。\n请根据初步想法继续思考\n请先在心中形成回答",
     "humanResponseTitle": "本人回答",

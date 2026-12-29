@@ -27,11 +27,11 @@ test("the T01–T09 question bank preserves the stage names and inline analogy c
   });
 });
 
-test("H moves directly from initial to reflection and A to the AI reply", () => {
+test("H writes an answer after reflection while A proceeds to the AI reply", () => {
   const paths = evaluate('[trialPath("no-ai", "H"), trialPath("P", "H"), trialPath("C", "A")]');
   assert.deepEqual(paths, [
     ["stage", "resting", "question", "recall"],
-    ["stage", "resting", "question", "initial", "human-reflection", "final-idea"],
+    ["stage", "resting", "question", "initial", "human-reflection", "human-answer", "final-idea"],
     ["stage", "resting", "question", "initial", "ai-response", "final-idea"]
   ]);
 });

@@ -3,6 +3,9 @@ import schedule from "../../study-schedule.json" with { type: "json" };
 
 export function taskInstructions(saved = {}) {
   const copy = { ...defaultTaskContent.instructions, ...saved };
+  if (copy.preInstruction === "形成的想法") {
+    copy.preInstruction = defaultTaskContent.instructions.preInstruction;
+  }
   // The previous default used the reflection instruction as the answer page heading.
   if (saved.humanReflectionTitle == null && saved.humanTitle === copy.humanReflectionTitle) {
     copy.humanTitle = defaultTaskContent.instructions.humanTitle;
@@ -304,7 +307,7 @@ async function restartSession(db, previous, copy, reply) {
 }
 
 const checkpointPhases = new Set(["cpg-intro", "mode-intro", "stage", "resting", "question",
-  "initial", "human-thinking", "human-reflection", "ai-response", "final-idea", "recall"]);
+  "initial", "human-thinking", "human-reflection", "human-answer", "ai-response", "final-idea", "recall"]);
 
 function validRating(score, maximum = 9) {
   return Number.isInteger(score) && score >= 1 && score <= maximum;
@@ -437,8 +440,9 @@ export async function studyRoute(request, env, ctx, protocol) {
         (position < 7 && trial.attempt !== session.no_ai_attempt)) return reply({ error: "当前任务已变更，请重新载入。" }, 409);
     if (!textWithin(body.recall, 12000) || (trial.source !== "independent" &&
         (!trial.question || !textWithin(body.finalIdea, maxInputLength) || !body.finalIdea.trim())) ||
+        (trial.source === "H" && !trial.human_answer) ||
         (trial.source === "A" && trial.ai_status !== "answered")) {
-      return reply({ error: "题目、AI 回答或最终想法尚未确认，当前任务不能归档。" }, 409);
+      return reply({ error: "题目、回答或最终想法尚未确认，当前任务不能归档。" }, 409);
     }
     if (requiresSatisfaction(trial) && !validRating(body.effort?.satisfaction, 7)) {
       return reply({ error: "请为反思任务选择 1 至 7 的满意度评分。" }, 400);
@@ -482,7 +486,6 @@ export async function studyRoute(request, env, ctx, protocol) {
     return sameSubmission(locked) ? reply(publicTrial(locked)) : reply({ error: "本题已由另一个页面提交，请重新载入。" }, 409);
   }
 
-  // Older tabs may still submit an answer from the retired H input page.
   if (action === "human") {
     if (trial.source !== "H" || !trial.question || !submissionId || submissionId !== trial.submission_id) {
       return reply({ error: "本人回答与当前 H 试次的锁定问题不匹配。" }, 409);

@@ -11,10 +11,11 @@ const effortAnchors = { 1: "极低", 5: "中等", 9: "极高" };
 const satisfactionAnchors = { 1: "非常不满意", 4: "一般", 7: "非常满意" };
 
 const responseLimit = 1500;
-const timedPhases = new Set(["initial", "human-reflection", "ai-response", "final-idea"]);
+const timedPhases = new Set(["initial", "human-reflection", "human-answer", "ai-response", "final-idea"]);
 const phaseAnchors = {
   "cpg-intro": "cpg_intro_shown", "mode-intro": "mode_intro_shown",
   stage: "stage_shown", resting: "rest_started", question: "rest_ended", recall: "oral_recall_shown",
+  "human-answer": "human_answer_opened",
   initial: "initial_opened", "human-reflection": "human_reflection_opened",
   "ai-response": "ai_response_opened", "final-idea": "final_idea_opened"
 };
@@ -37,6 +38,7 @@ const els = {
   oralRecall: $("#oralRecall"), taskReview: $("#taskReview"), effortScale: $("#effortScale"),
   initialField: $("#initialField"),
   initialInput: $("#initialInput"),
+  humanField: $("#humanField"), humanInput: $("#humanInput"),
   finalField: $("#finalField"), finalIdea: $("#finalIdea"), timer: $("#timer"), taskTimer: $("#taskTimer"),
   progress: $("#progressIndicator"), progressBar: $("#progressBar"), stepper: $("#stepper"),
   bell: $("#bellButton"), next: $("#nextButton"), previous: $("#previousButton"), refreshMode: $("#refreshMode"),
@@ -231,6 +233,7 @@ function updateTaskActions() {
   for (const group of els.effortScale.querySelectorAll("fieldset")) {
     group.disabled = state.busy || trial.finished || (state.phase === "initial" && Boolean(trial.record.submissionId));
   }
+  els.humanInput.disabled = state.phase !== "human-answer" || state.busy || trial.finished || Boolean(trial.record.humanAnswer);
   const independent = currentRound().number === 0;
   els.refreshMode.classList.toggle("is-hidden", !independent);
   els.refreshMode.disabled = state.busy || state.study.noAiAttempt >= reserveQuestionSets.length || trial.finished;
@@ -353,7 +356,7 @@ function renderTask() {
   if (introPage) renderEmphasis(els.roundIntro, phase === "cpg-intro" ? copy.cpgIntro : modeIntro || copy.noAiIntro);
   els.roundIntro.classList.toggle("is-hidden", !introPage);
   const titles = { "mode-intro": "roundIntro", "cpg-intro": "roundIntro", stage: "stageTitle", resting: "restScreen", question: "taskPrompt",
-    initial: "initialTitle", "human-reflection": "responseTitle",
+    initial: "initialTitle", "human-reflection": "responseTitle", "human-answer": "humanInputTitle",
     "ai-response": "responseTitle",
     "final-idea": "finalTitle", recall: "recallTitle" };
   els.taskPanel.setAttribute("aria-labelledby", titles[phase]);
@@ -367,6 +370,9 @@ function renderTask() {
   els.taskTimer.classList.toggle("is-concealed", !isTimedPhase(phase) || responsePage);
   els.responseCard.classList.toggle("is-hidden", !responsePage);
   els.initialField.classList.toggle("is-hidden", !initialPage);
+  els.humanField.classList.toggle("is-hidden", phase !== "human-answer");
+  $("#humanInputTitle").textContent = copy.humanInputTitle;
+  els.humanInput.value = trial.humanAnswer;
   els.finalField.classList.toggle("is-hidden", !finalPage);
   els.initialInput.disabled = !initialPage || Boolean(trial.record.submissionId);
   els.initialInput.value = trial.initial;
@@ -391,7 +397,8 @@ function renderTask() {
 }
 
 function focusTask(phase) {
-  const control = phase === "ai-response" ? els.sendAi : els.taskReview;
+  const control = phase === "ai-response" ? els.sendAi :
+    phase === "human-answer" ? els.humanInput : els.taskReview;
   (control && !control.disabled ? control : els.next).focus({ preventScroll: true });
 }
 
@@ -461,6 +468,11 @@ async function advanceTask() {
     els.initialInput.focus();
     return;
   }
+  if (phase === "human-answer" && !trial.humanAnswer.trim()) {
+    toast(currentText().instructions.humanRequired);
+    els.humanInput.focus();
+    return;
+  }
   if (phase === "final-idea" && !trial.finalIdea.trim()) {
     toast(currentText().instructions.finalRequired);
     els.finalIdea.focus();
@@ -476,6 +488,14 @@ async function advanceTask() {
           preRecall: trial.preRecall, pre: trial.effort.pre }));
         logAnchor("pre_submitted");
         logAnchor("initial_submitted");
+        enterPhase(next);
+      });
+      return;
+    }
+    if (phase === "human-answer" && !trial.record.humanAnswer) {
+      await runStudyAction(async () => {
+        updateTrial(trial, await studyAction("human", { ...trialData(trial), humanAnswer: trial.humanAnswer }));
+        logAnchor("human_answer_submitted");
         enterPhase(next);
       });
       return;
@@ -812,10 +832,15 @@ els.exitDialog.addEventListener("close", observeResponseDisplay);
 document.addEventListener("fieldwork:unlocked", resumeAfterUnlock);
 if (!document.body.classList.contains("site-locked")) resumeAfterUnlock();
 els.form.addEventListener("submit", startExperiment);
-els.initialInput.maxLength = els.finalIdea.maxLength = els.taskReview.maxLength = responseLimit;
+els.initialInput.maxLength = els.humanInput.maxLength = els.finalIdea.maxLength = els.taskReview.maxLength = responseLimit;
 els.initialInput.addEventListener("input", () => {
   const trial = currentTrial();
   trial.initial = els.initialInput.value;
+  state.hasUnexportedRecords = true;
+  rememberStudy();
+});
+els.humanInput.addEventListener("input", () => {
+  currentTrial().humanAnswer = els.humanInput.value;
   state.hasUnexportedRecords = true;
   rememberStudy();
 });
@@ -887,7 +912,7 @@ document.addEventListener("click", event => {
 els.taskContent.addEventListener("pointerdown", event => {
   if (event.pointerType !== "touch" && blocksTaskPointer(event.target)) event.preventDefault();
 }, true);
-const enterFields = new Set([els.initialInput, els.finalIdea, els.taskReview]);
+const enterFields = new Set([els.initialInput, els.humanInput, els.finalIdea, els.taskReview]);
 const arrowButtons = new Map([
   ["ArrowLeft", els.previous],
   ["ArrowRight", els.next],
